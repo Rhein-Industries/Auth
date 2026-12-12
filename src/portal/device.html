@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#f7f8fc">
+  <meta name="theme-color" content="#fbfbfa">
   <meta name="riauth-base" content="__BASE__">
   <title>Approve a device · riAuth</title>
   <script src="__BASE__portal/assets/appearance.js"></script>
@@ -12,11 +12,11 @@
   <script src="__BASE__portal/assets/capabilities.js" defer></script>
   <script src="__BASE__portal/assets/device.js" defer></script>
 </head>
-<body>
+<body class="signin-page">
 <a class="skip-link" href="#device-main">Skip to device approval</a>
-<main class="standalone" id="device-main">
-  <div class="auth-panel signin-shell">
-    <div class="signin-brand"><img class="brand-mark" src="__BASE__portal/assets/riauth-mark.svg" alt="" aria-hidden="true"><p class="eyebrow">RIAUTH</p></div>
+<main class="standalone signin-flow" id="device-main">
+  <div class="signin-brand"><img class="brand-mark" src="__BASE__portal/assets/riauth-mark.svg" alt="" aria-hidden="true"><span class="brand-wordmark">Auth <small>by Rhein Industries</small></span></div>
+  <div class="auth-panel signin-shell signin-card">
 
     <section id="device-enter" aria-labelledby="device-enter-title" hidden>
       <h1 id="device-enter-title" tabindex="-1">Approve a device</h1>
@@ -41,17 +41,33 @@
     </section>
 
     <section id="device-signin" aria-labelledby="device-signin-title" hidden>
-      <h1 id="device-signin-title" tabindex="-1">Sign in to review this request</h1>
-      <p id="device-signin-reason">Your code is ready. Sign in to see which application is asking for access.</p>
+      <header class="signin-intro">
+        <h1 id="device-signin-title" tabindex="-1">Sign in to review this request</h1>
+        <p id="device-signin-reason">Your code is ready. Sign in to see which application is asking for access.</p>
+      </header>
       <div class="account-line"><span>Code <strong id="device-signin-code"></strong></span></div>
       <p id="device-signin-error" class="form-error" role="alert" tabindex="-1" hidden></p>
-      <button class="button primary" id="device-passkey" data-capability="identity.passkeys" type="button" hidden>Sign in with a passkey</button>
-      <p class="divider" id="device-signin-divider" data-capability="identity.passkeys" hidden><span>or</span></p>
-      <form id="device-signin-form" novalidate>
-        <div class="field"><label for="device-username">Username</label><input id="device-username" name="username" autocomplete="username" autocapitalize="none" spellcheck="false" maxlength="64" required></div>
-        <div class="field"><label for="device-password">Password</label><input id="device-password" name="password" type="password" autocomplete="current-password" maxlength="1024" required></div>
-        <div class="field"><label for="device-otp">Authenticator or recovery code (if enabled)</label><input id="device-otp" name="otp" autocomplete="one-time-code" inputmode="text" autocapitalize="none" spellcheck="false" maxlength="128" aria-describedby="device-otp-hint"><span class="field-hint" id="device-otp-hint">Enter a code if your account or this application requires one.</span></div>
-        <button class="button primary" id="device-signin-submit" type="submit">Sign in</button>
+      <button class="button primary passkey-button" id="device-passkey" data-capability="identity.passkeys" type="button" hidden><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 6a10 10 0 0 1 14 0M2.5 12a9.5 9.5 0 0 1 .6-2.4M21 14v-2a9 9 0 0 0-.7-3.4M4.5 17c1-1.5 1.5-3 1.5-5a6 6 0 1 1 12 0c0 2.6-.3 4.7-.9 6.5M6.9 20A15 15 0 0 0 9 12a3 3 0 1 1 6 0c0 3.3-.4 6.3-1.7 9.2M12 12a20 20 0 0 1-2.1 9.6"/></svg><span>Sign in with a passkey</span></button>
+      <p class="divider" id="device-signin-divider" data-capability="identity.passkeys" hidden><span>or use your password</span></p>
+      <form id="device-signin-form" class="password-entry" novalidate>
+        <div class="field with-icon">
+          <label for="device-username">Username</label>
+          <svg class="icon field-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="7" r="4"/><path d="M5 21v-2a5 5 0 0 1 5-5h4a5 5 0 0 1 5 5v2"/></svg>
+          <input id="device-username" name="username" autocomplete="username webauthn" autocapitalize="none" spellcheck="false" maxlength="64" required>
+        </div>
+        <div class="field with-icon">
+          <label for="device-password">Password</label>
+          <svg class="icon field-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="10" width="16" height="11" rx="2"/><path d="M7.5 10V7a4.5 4.5 0 0 1 9 0v3M12 14v3"/></svg>
+          <input id="device-password" name="password" type="password" autocomplete="current-password" autocapitalize="none" autocorrect="off" spellcheck="false" maxlength="1024" required>
+          <button type="button" class="password-toggle" aria-controls="device-password" aria-label="Show password" hidden>
+            <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/><path class="eye-slash" d="M3 3l18 18"/></svg>
+          </button>
+        </div>
+        <div class="field">
+          <div class="field-heading"><label for="device-otp">Authenticator or recovery code</label><span class="field-hint" id="device-otp-hint">(if enabled)</span></div>
+          <input id="device-otp" name="otp" autocomplete="one-time-code" inputmode="text" autocapitalize="none" spellcheck="false" maxlength="128" aria-describedby="device-otp-hint">
+        </div>
+        <button class="button primary" id="device-signin-submit" type="submit"><span>Sign in</span><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h15m-6-6 6 6-6 6"/></svg></button>
       </form>
       <button class="text-button" id="device-signin-back" type="button">Use another device code</button>
     </section>

@@ -65,7 +65,7 @@ The output file holds the client secret; `deployment-private/` is excluded from 
 - **Connect your environment:** Follow the [SAML](docs/saml.md), [directory and provisioning](docs/README.md#interfaces-and-identity), or [proxy sign-in](docs/proxy.md) guides.
 - **Automate administration:** Use [scoped agents and reviewed plans](docs/agent.md) or the [HTTP API](docs/api.md).
 - **Import from Authentik:** Follow the [migration guide](docs/migration.md) for a reviewed, staged cutover.
-- **Prepare a reachable deployment:** Set an HTTPS issuer and use the [operations guide](docs/operations.md) for keys, backups, monitoring, and recovery. The [release notes](docs/release-notes.md) describe this version.
+- **Prepare a reachable deployment.** Follow the [production setup and upgrade steps](docs/operations.md#tls-and-process-service) for `riauth serve --hardened`, HTTPS, encrypted storage, administrator MFA and independent backup keys. Check that your binary supports the flag before adopting the production templates. See the [release notes](docs/release-notes.md) for version details.
 
 ## Contribute
 

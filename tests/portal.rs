@@ -2460,6 +2460,7 @@ async fn portal_page_and_auth_asset_stay_offline() {
             < page.find("portal/assets/app.css").unwrap()
     );
     assert!(page.contains(r#"src="/identity/portal/assets/riauth-mark.svg""#));
+    assert!(page.contains(r#"aria-label="Auth by Rhein Industries home""#));
     for id in [
         "auth-error",
         "passkey-login",
@@ -2505,6 +2506,7 @@ async fn portal_page_and_auth_asset_stay_offline() {
         let end = id + page[id..].find('>').unwrap() + 1;
         &page[start..end]
     };
+    assert!(tag("login-username").contains(r#"autocomplete="username webauthn""#));
     for id in ["security-page", "settings-page", "codes-page"] {
         assert!(tag(id).starts_with("<section "), "{id} is a page section");
         assert!(

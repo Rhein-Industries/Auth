@@ -1137,11 +1137,27 @@ impl Core {
         &self.dummy_hash
     }
     pub(crate) fn admin(&self, tx: &Tx<'_>, token: &str) -> Result<User> {
-        let (user, _) = self.session(tx, token)?;
+        let (user, session) = self.session(tx, token)?;
+        self.require_admin_session(&user, &session)?;
+        Ok(user)
+    }
+    pub(crate) fn require_admin_session(&self, user: &User, session: &Session) -> Result<()> {
         if !user.admin {
             return Err(Error::forbidden());
         }
-        Ok(user)
+        self.require_management_mfa(session)
+    }
+    /// Check the sign-in that grants authority, leaving personal enrollment
+    /// available to accounts that have yet to register their first factor.
+    pub(crate) fn require_management_mfa(&self, session: &Session) -> Result<()> {
+        if self.runtime.hardened && !session.identity.mfa {
+            return Err(Error::new(
+                StatusCode::FORBIDDEN,
+                "mfa_required",
+                "Management requires MFA. Enroll a factor if needed, then sign in with a passkey or authenticator code.",
+            ));
+        }
+        Ok(())
     }
     pub(crate) fn authorize_identity(
         &self,

@@ -2,8 +2,8 @@ import { test, expect } from '@playwright/test';
 import { readFileSync } from 'node:fs';
 
 const html = readFileSync(new URL('../../src/portal/admin.html', import.meta.url), 'utf8').replaceAll('__BASE__', '/');
-const script = readFileSync(new URL('../../src/portal/admin.js', import.meta.url), 'utf8');
-const grantScript = readFileSync(new URL('../../src/portal/grant-review.js', import.meta.url), 'utf8');
+const scripts = new Map([...html.matchAll(/<script src="(\/portal\/assets\/([\w-]+\.js))"/g)]
+  .map(([, path, file]) => [path, readFileSync(new URL(`../../src/portal/${file}`, import.meta.url), 'utf8')]));
 const origin = 'http://127.0.0.1:9876';
 
 async function mountAdmin(page, { workflows = [], plan, apply } = {}) {
@@ -13,12 +13,10 @@ async function mountAdmin(page, { workflows = [], plan, apply } = {}) {
     const path = new URL(route.request().url()).pathname;
     const json = (value) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(value) });
     if (path === '/admin') return route.fulfill({ status: 200, contentType: 'text/html', body: html });
-    if (path === '/portal/assets/admin.js') return route.fulfill({ status: 200, contentType: 'text/javascript', body: script });
-    if (path === '/portal/assets/grant-review.js') return route.fulfill({ status: 200, contentType: 'text/javascript', body: grantScript });
-    if (path === '/portal/assets/capabilities.js') return route.fulfill({ status: 200, contentType: 'text/javascript', body:
-      'window.RiAuthCapabilities={refresh:async()=>{},compiled:()=>false,usable:()=>false,apply:()=>{}};' });
+    if (scripts.has(path)) return route.fulfill({ status: 200, contentType: 'text/javascript', body: scripts.get(path) });
     if (path.startsWith('/portal/assets/')) return route.fulfill({ status: 200, body: '' });
-    if (path === '/api/admin/session') return json({ user: { id: 'admin-id', username: 'admin', display_name: 'Admin', admin: true }, edition: 'platform', revision: 0 });
+    if (path === '/api/capabilities') return json({ scope: 'instance', schema_version: 'riauth.capabilities/v2', feature_states: {} });
+    if (path === '/api/admin/session') return json({ user: { id: 'admin-id', username: 'admin', display_name: 'Admin', admin: true }, session_marker: 'workflow-test', edition: 'platform', revision: 0 });
     if (path === '/api/admin/workflows/plan') return json(await plan(route.request().postDataJSON()));
     if (path === '/api/admin/workflows/apply') return json(await apply(route.request().postDataJSON()));
     if (path === '/api/admin/workflows') return json(workflows);
@@ -153,7 +151,9 @@ test('consent and sensitive-action definitions edit through the canonical plan a
     await page.getByRole('button', { name: 'Validate and preview' }).click();
     await expect(page.getByRole('button', { name: 'Save definition' })).toBeVisible();
     await page.getByRole('button', { name: 'Save definition' }).click();
-    await expect.poll(() => applied.length).toBe(index + 1);
+    // Wait for the post-save refresh and navigation before editing the next definition.
+    await expect(page.locator('#toast')).toHaveText(`Saved workflow ${definition.id} revision 4.`);
+    expect(applied.length).toBe(index + 1);
     expect(applied[index]).toMatchObject({ category: definition.category, revision: 4,
       steps: [{ action: { type: 'resume_session' } }, { action: definition.steps[1].action, max_attempts: 2,
         transitions: definition.steps[1].transitions }], terminals: definition.terminals });

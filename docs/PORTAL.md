@@ -10,8 +10,15 @@ The applications, administration, sessions and consent, account lifecycle, devic
 
 An existing browser session is recognized automatically. Its HttpOnly cookie is `__Host-riauth_sso` on an https issuer and `riauth_sso` on a loopback http issuer. A browser that has no such cookie gets a placeholder value when it opens the portal or an application's sign-in page; it signs nothing in, and lets two sign-ins started at the same time in two tabs end on one session. Otherwise the portal offers three ways to sign in:
 
-- **Sign in with a passkey.** Shown when the browser supports WebAuthn in a secure context. The browser offers the passkeys it holds for this riAuth host; no username is typed. A passkey sign-in counts as MFA.
-- **Username, password and "Authenticator code (if enabled)".** One form. The compact numeric field accepts a six-digit code, preserves leading zeroes, and supports autofill and pasting grouped codes. Imported eight-digit authenticators remain supported. Select **Use a recovery code** to enter a saved recovery code instead. Leave the code empty if the account has no authenticator app; a correct TOTP or recovery code makes the session MFA. Invalid credential attempts, including a locked account, show the same text, "Check your username, password and code. After several failed attempts, sign-in pauses for 15 minutes.", no sooner than one second after submitting. Incomplete or malformed numeric codes are identified locally before submitting credentials. **Forgot your password?** below the form opens the [password reset page](lifecycle.md#change-or-reset-a-password-in-the-browser); application sign-in pages open it in a new tab.
+- **Sign in with a passkey.** On a fresh visit, a supporting browser can offer a matching saved passkey immediately. Other browsers can suggest a passkey when you focus **Username**. If no passkey appears, select **Sign in with a passkey** to choose a device or security key, or use your password. The browser keeps the list of saved passkeys private. A verified passkey counts as MFA.
+- **Username and password.** Select the eye in the password field to check what you typed. The password is hidden again when you leave the field, switch tabs or windows, or submit the form.
+
+  If you use an authenticator app, enter its code in **Authenticator code**. The field accepts six digits or eight for imported authenticators. Autofill and pasting grouped digits preserve leading zeroes. Select **Use a recovery code** to enter a saved recovery code instead. Leave the field empty if you have no authenticator and the application does not require a code. A valid authenticator or recovery code counts as MFA.
+
+  The form flags incomplete or malformed numeric codes before submitting. For invalid credentials and locked accounts, the portal waits at least one second after submission before displaying “Check your username, password and code. After several failed attempts, sign-in pauses for 15 minutes.”
+
+  When available, **Forgot your password?** opens the [password reset page](lifecycle.md#change-or-reset-a-password-in-the-browser). Application sign-in pages open it in a new tab.
+
 - **Sign in with your terminal.** Sign in to the same issuer in your terminal, then run the approval command the browser shows:
 
   ```sh
@@ -184,6 +191,12 @@ Authentik imports map application names, descriptions, category groups and expli
 
 ## Administration
 
+On a server running [`serve --hardened`](operations.md#tls-and-process-service),
+administrators and delegated operators must sign in with MFA to use management
+permissions. If prompted, open [Sign-in and security](#sign-in-and-security)
+to enroll a first factor, then sign in again with a passkey or with your
+password and an authenticator code.
+
 `<issuer>/admin` is a compact administration page for administrators who are signed in to the portal. Scoped help-desk and application-owner users can now reach its server routes for their exact targets; the page controls are not yet tailored to those roles, so unsupported actions are rejected by the shared management service. Like the portal, it is embedded in the binary and makes no external requests. Platform also shows workflow authoring and configured connectors.
 
 - **Applications**: list, set up, and edit. **New application** is a step-by-step setup for OpenID Connect clients: type (web application with a secret, single-page app or native app with PKCE, or service), redirect URIs, post-logout redirects and allowed CORS origins with per-line feedback, allowed groups and MFA, scopes, claim delivery and custom claim mappings, and token endpoint authentication (client secret, or `private_key_jwt` with a pasted public JWKS; a pasted private key is refused in the browser). Every **Continue** sends the whole draft to `POST /api/admin/client-checks`, which runs the create path's own authorization and validation in a read transaction and writes nothing; its answer also lists what the app will receive and setup findings. **Create** is the only write. Afterwards the page shows the issuer, discovery URL, endpoints, client ID and, once, the client secret, with an environment snippet to copy. The secret is erased from the page as soon as the tab loses focus, is hidden or is left; a secret that wasn't copied is replaced by rotating. An unfinished draft belongs to the administrator session that made it: signing out, losing the session or a different account signing in discards it. A service's scopes are collected on its API access step; checks of earlier steps use a stand-in scope that is never stored. An application's page edits name, enabled state, MFA requirement, allowed groups, redirect URIs, scopes, post-logout redirects, allowed origins, claim delivery, custom claims and the portal presentation (`settings.app`). Saving sends the complete current settings, so other protocol settings are kept; signing, encryption, lifetimes and trust are shown read-only and still change through the CLI or manifests. **Rotate secret** shows a new client secret once.
@@ -226,11 +239,17 @@ and at 200% text on a desktop-width viewport. An empty password on Sessions and
 consent moves focus to the error and marks the password field invalid, including on
 a 320×480 viewport where that error would otherwise sit above the visible area.
 After a password sign-in, Sign out and the workspace navigation stay inside a 320 CSS
-pixel viewport. An empty new password in the administration confirmation dialog moves
+pixel viewport. The administration menu opens by keyboard on small screens.
+Escape returns focus to its button. Selecting a section focuses its heading.
+An empty new password in the administration confirmation dialog moves
 focus to the error and marks the password field invalid. That check cancels the dialog
 and does not change the password. An empty username or password on the workspace
 sign-in form moves focus to the error and marks each missing field invalid.
 Chromium additionally cancels a virtual internal authenticator from the keyboard.
+On Chromium versions supporting immediate passkey requests, `signin.spec.js`
+uses a virtual authenticator to verify a saved passkey on fresh portal and
+application visits. Separate checks cover autofill, cancellation, a manual
+retry, password sign-in, and instances with passkeys disabled.
 The spec does not exercise a physical security key, a synced platform passkey, a
 phone hybrid transport, a mobile operating system, or a spoken screen reader.
 `tools/browser/passkey-revocation.spec.js` is a separate headless journey on the
@@ -374,13 +393,22 @@ physical authenticator.
 private target directory:
 
 ```sh
-cargo build --example portal_fixture --locked
+cargo build --bins --example portal_fixture --locked
 npm ci --ignore-scripts --prefix tools/browser
 npm exec --prefix tools/browser -- playwright install chromium firefox webkit
 npm test --prefix tools/browser
 ```
 
-That block runs the whole Playwright project locally. The integration job is
+That block runs the whole Playwright project locally. For just Chromium on
+a machine with a compatible browser already installed, build the binaries
+and install the npm dependencies as above, then run
+
+```sh
+RIAUTH_TEST_BROWSER="$(command -v chromium)" npm test --prefix tools/browser -- --project=chromium
+```
+
+Leave `RIAUTH_TEST_BROWSER` unset to use Playwright's pinned Chromium.
+The integration job is
 written to install the pinned Playwright 1.63.0 browsers once for
 `setup.spec.js`, then build `portal_fixture` and run only the allowlist below
 on those browsers. One worker, no retries, and a 25 minute step limit bound

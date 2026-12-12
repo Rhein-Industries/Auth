@@ -574,7 +574,10 @@ mod tests {
             "events.html",
             "access-review.html",
         ] {
-            assert!(!embedded_page(name).is_empty());
+            assert!(
+                embedded_page(name).contains("Auth <small>by Rhein Industries</small>"),
+                "missing Auth wordmark on {name}"
+            );
             assert_eq!(empty.page(name), embedded_page(name));
             assert_eq!(default.page(name), embedded_page(name));
         }

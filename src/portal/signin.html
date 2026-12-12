@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#f7f8fc">
+  <meta name="theme-color" content="#fbfbfa">
   <meta name="riauth-base" content="__BASE__">
   <title>Sign in · riAuth</title>
   <script src="__BASE__portal/assets/appearance.js"></script>
@@ -13,32 +13,49 @@
   <script src="__BASE__portal/assets/signin.js" defer></script>
   <noscript><meta http-equiv="refresh" content="5"></noscript>
 </head>
-<body>
+<body class="signin-page">
 <svg class="symbols" xmlns="http://www.w3.org/2000/svg" aria-hidden="true"><defs>
   <symbol id="i-copy" viewBox="0 0 24 24"><rect x="8" y="8" width="13" height="13" rx="2"/><path d="M16 8V3H3v13h5"/></symbol>
 </defs></svg>
-<main class="standalone">
-  <div class="auth-panel signin-shell">
-    <div class="signin-brand"><img class="brand-mark" src="__BASE__portal/assets/riauth-mark.svg" alt="" aria-hidden="true"><p class="eyebrow">RIAUTH</p></div>
+<main class="standalone signin-flow">
+  <div class="signin-brand"><img class="brand-mark" src="__BASE__portal/assets/riauth-mark.svg" alt="" aria-hidden="true"><span class="brand-wordmark">Auth <small>by Rhein Industries</small></span></div>
+  <div class="auth-panel signin-shell signin-card">
     <section id="signin-loading" aria-labelledby="loading-title">
       <h1 id="loading-title" tabindex="-1">Checking your sign-in…</h1>
       <p><span class="spinner" aria-hidden="true"></span></p>
     </section>
     <section id="signin-authenticate" aria-labelledby="signin-title" hidden>
-      <h1 id="signin-title" tabindex="-1"></h1>
-      <p id="signin-reason" hidden></p>
-      <p id="signin-app-host" class="field-hint" hidden></p>
+      <header class="signin-intro">
+        <h1 id="signin-title" tabindex="-1"></h1>
+        <p id="signin-reason" hidden></p>
+        <p id="signin-app-host" class="field-hint" hidden></p>
+      </header>
       <div id="signin-account" class="account-line" hidden><span id="signin-account-text"></span><button class="text-button" id="signin-switch" type="button">Use another account</button></div>
       <div id="signin-requirement" class="notice" hidden><span><span id="signin-requirement-text"></span> <span data-capability="portal.user_applications">No passkey yet? <a href="__BASE__apps">Open your applications portal</a> to add one.</span></span></div>
       <div id="signin-error" class="form-error" role="alert" tabindex="-1" hidden></div>
-      <button class="button primary" id="signin-passkey" data-capability="identity.passkeys" type="button" hidden>Sign in with a passkey</button>
+      <button class="button primary passkey-button" id="signin-passkey" data-capability="identity.passkeys" type="button" hidden><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 6a10 10 0 0 1 14 0M2.5 12a9.5 9.5 0 0 1 .6-2.4M21 14v-2a9 9 0 0 0-.7-3.4M4.5 17c1-1.5 1.5-3 1.5-5a6 6 0 1 1 12 0c0 2.6-.3 4.7-.9 6.5M6.9 20A15 15 0 0 0 9 12a3 3 0 1 1 6 0c0 3.3-.4 6.3-1.7 9.2M12 12a20 20 0 0 1-2.1 9.6"/></svg><span>Sign in with a passkey</span></button>
       <button class="text-button" id="signin-passkey-cancel" type="button" hidden>Cancel passkey sign-in</button>
-      <p class="divider" id="signin-divider" data-capability="identity.passkeys" hidden><span>or</span></p>
-      <form id="signin-form" novalidate>
-        <div class="field"><label for="signin-username">Username</label><input id="signin-username" name="username" autocomplete="username" autocapitalize="none" spellcheck="false" maxlength="64" required></div>
-        <div class="field"><label for="signin-password">Password</label><input id="signin-password" name="password" type="password" autocomplete="current-password" maxlength="1024" required></div>
-        <div class="field"><label for="signin-otp">Authenticator code (if enabled)</label><input id="signin-otp" class="otp-input" data-otp name="otp" autocomplete="one-time-code" inputmode="numeric" autocapitalize="none" spellcheck="false" maxlength="8" pattern="[0-9]{6}([0-9]{2})?" placeholder="000000" aria-describedby="signin-otp-hint"><p class="field-hint" id="signin-otp-hint">Leave empty if your account has no authenticator app.</p><button id="signin-otp-mode" class="text-button otp-switch" type="button" aria-controls="signin-otp">Use a recovery code</button></div>
-        <button class="button primary" id="signin-submit" type="submit">Sign in</button>
+      <p class="divider" id="signin-divider" data-capability="identity.passkeys" hidden><span>or use your password</span></p>
+      <form id="signin-form" class="password-entry" novalidate>
+        <div class="field with-icon">
+          <label for="signin-username">Username</label>
+          <svg class="icon field-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="7" r="4"/><path d="M5 21v-2a5 5 0 0 1 5-5h4a5 5 0 0 1 5 5v2"/></svg>
+          <input id="signin-username" name="username" autocomplete="username webauthn" autocapitalize="none" spellcheck="false" maxlength="64" required>
+        </div>
+        <div class="field with-icon">
+          <label for="signin-password">Password</label>
+          <svg class="icon field-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="10" width="16" height="11" rx="2"/><path d="M7.5 10V7a4.5 4.5 0 0 1 9 0v3M12 14v3"/></svg>
+          <input id="signin-password" name="password" type="password" autocomplete="current-password" autocapitalize="none" autocorrect="off" spellcheck="false" maxlength="1024" required>
+          <button type="button" class="password-toggle" aria-controls="signin-password" aria-label="Show password" hidden>
+            <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/><path class="eye-slash" d="M3 3l18 18"/></svg>
+          </button>
+        </div>
+        <div class="field code-entry">
+          <div class="field-heading"><label for="signin-otp">Authenticator code</label><span class="field-hint" id="signin-otp-hint">(if enabled)</span></div>
+          <input id="signin-otp" class="otp-input" data-otp name="otp" autocomplete="one-time-code" inputmode="numeric" autocapitalize="none" spellcheck="false" maxlength="8" pattern="[0-9]{6}([0-9]{2})?" placeholder="000000" aria-describedby="signin-otp-hint">
+          <button id="signin-otp-mode" class="text-button otp-switch" type="button" aria-controls="signin-otp">Use a recovery code</button>
+        </div>
+        <button class="button primary" id="signin-submit" type="submit"><span>Sign in</span><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h15m-6-6 6 6-6 6"/></svg></button>
       </form>
       <p class="auth-links"><a class="text-button" id="signin-forgot" data-capability="identity.email_password_reset" href="__BASE__account/reset" target="_blank" rel="noopener noreferrer">Forgot your password? (opens in a new tab)</a></p>
       <details id="signin-terminal" class="terminal" data-capability="portal.terminal_sign_in">

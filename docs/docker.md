@@ -81,9 +81,10 @@ external protocol peer. `init` refuses existing config or initialized state;
 do not delete those protections to make an initialization retry succeed.
 
 For a different local port, set `RIAUTH_PORT` and use the matching issuer during
-initialization, including `--listen 127.0.0.1:<port>`. For a public service, initialize with your final HTTPS issuer,
-such as `https://login.example.org`, and configure a host TLS reverse proxy to
-the loopback port; see [operations](operations.md) and [proxy SSO](proxy.md).
+initialization, including `--listen 127.0.0.1:<port>`. For a public service,
+use the [production templates](deployment-examples.md) with a matching
+`serve --hardened` image, your final HTTPS issuer and verified proxy settings.
+See [operations](operations.md) and [proxy SSO](proxy.md).
 The issuer is instance identity and must remain fixed after initialization.
 The loopback listener and readonly config do not configure TLS for you.
 This host-network example targets Linux. On other engines, verify network support,

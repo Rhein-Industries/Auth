@@ -342,9 +342,9 @@ impl Core {
             }
             live_principal(tx, &self.config, &agent)?.ok_or_else(Error::unauthorized)
         } else {
-            let user = match browser_cookie(token) {
-                Some(cookie) => self.browser_user(tx, cookie)?.0,
-                None => self.session(tx, token)?.0,
+            let (user, session) = match browser_cookie(token) {
+                Some(cookie) => self.browser_user(tx, cookie)?,
+                None => self.session(tx, token)?,
             };
             let grants = if user.admin {
                 vec![]
@@ -354,6 +354,7 @@ impl Core {
             if !user.admin && grants.is_empty() {
                 return Err(Error::forbidden());
             }
+            self.require_management_mfa(&session)?;
             Ok(Principal {
                 id: user.id,
                 agent: false,

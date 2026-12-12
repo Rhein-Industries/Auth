@@ -39,11 +39,13 @@
     } else if (screen === "signin") {
       const passkeyAvailable = RiAuthCapabilities.usable("identity.passkeys") && RiAuth.passkeysAvailable();
       $("device-passkey").hidden = $("device-signin-divider").hidden = !passkeyAvailable;
+      if (!passkeyAvailable) void passkeyFlows[reauthenticate ? 1 : 0].cancel();
     }
   }
 
   function announce(message) { $("device-announcement").textContent = message; }
   function show(name, title) {
+    if (screen === "signin" && name !== screen) void passkeyFlows[reauthenticate ? 1 : 0].cancel();
     for (const item of screens) $(`device-${item}`).hidden = item !== name;
     document.title = `${title} · riAuth`;
     if (screen !== name) {
@@ -199,12 +201,15 @@
       : "Your code is ready. Sign in to see which application is asking for access.";
     $("device-username").value = again && review ? review.account.username : "";
     $("device-username").readOnly = again && !!review;
+    $("device-username").autocomplete = !again && passkeyAvailable ? "username webauthn" : "username";
     $("device-password").value = "";
     $("device-otp").value = "";
     $("device-passkey").hidden = $("device-signin-divider").hidden = !passkeyAvailable;
     $("device-signin-back").textContent = again && review ? "Back to review" : "Use another device code";
     clearError("device-signin-error");
     show("signin", again ? "Confirm it's you" : "Sign in to review");
+    // A device link can arrive unsolicited. Offer username autofill only, never a modal.
+    if (!again && passkeyAvailable) void passkeyFlows[0].offer($("device-username"), signInWithPasskey, false);
   }
   async function signedIn() {
     $("device-password").value = "";
@@ -213,7 +218,8 @@
   }
   const passkeyFlows = [false, true].map((again) => RiAuth.passkeyFlow(
     () => RiAuth.post("api/portal/login/passkey/start", { reauthenticate: again }, { retry: true }),
-    (credential, started) => RiAuth.post("api/portal/login/passkey/finish", { ceremony: started.ceremony, credential })
+    (credential, started) => RiAuth.post("api/portal/login/passkey/finish", { ceremony: started.ceremony, credential }), false,
+    (started) => RiAuth.post("api/portal/login/passkey/cancel", { ceremony: started.ceremony })
   ));
 
   $("device-code-form").addEventListener("submit", (event) => {
@@ -237,6 +243,7 @@
         return;
       }
       try {
+        if (!(await passkeyFlows[reauthenticate ? 1 : 0].cancel())) return;
         await RiAuth.post("api/portal/login/password", { username, password, otp, reauthenticate });
         await signedIn();
       } catch (problem) {
@@ -245,19 +252,20 @@
       } finally { authBusy = false; }
     });
   });
-  $("device-passkey").addEventListener("click", () => {
+  function signInWithPasskey(verify) {
     if (authBusy || !RiAuthCapabilities.usable("identity.passkeys") || !RiAuth.passkeysAvailable()) return;
-    RiAuth.inFlight($("device-passkey"), async () => {
+    return RiAuth.inFlight($("device-passkey"), async () => {
       authBusy = true;
       clearError("device-signin-error");
       try {
-        await passkeyFlows[reauthenticate ? 1 : 0]();
+        await (verify || passkeyFlows[reauthenticate ? 1 : 0])();
         await signedIn();
       } catch (problem) {
         error("device-signin-error", describe(problem, "Couldn't sign in with your passkey. Try again or use your password."));
       } finally { authBusy = false; }
     });
-  });
+  }
+  $("device-passkey").addEventListener("click", () => signInWithPasskey());
   $("device-signin-back").addEventListener("click", () => {
     if (authBusy) return;
     if (reauthenticate && review) render(review);
@@ -311,6 +319,7 @@
   RiAuth.guard($("device-approve"), () => decide(true));
   RiAuth.guard($("device-deny"), () => decide(false));
 
+  window.addEventListener("pagehide", () => { void passkeyFlows[reauthenticate ? 1 : 0].cancel(); });
   window.addEventListener("pageshow", (event) => { if (event.persisted) void refreshCapabilities(); });
   void refreshCapabilities();
 })();

@@ -19,7 +19,7 @@
 // simulated credential, not a physical authenticator.
 import { readFile } from 'node:fs/promises';
 import { test, expect } from '@playwright/test';
-import { fixtureStartupMs, startFixture } from './fixture.js';
+import { fixtureStartupMs, manualPasskeyPrompts, startFixture } from './fixture.js';
 
 const VIEWPORT = { width: 390, height: 844 };
 const EXPIRED = 'This invitation has expired. Ask your administrator for a new invitation.';
@@ -198,6 +198,7 @@ test('simulated credential accepts an invitation passkey without a session', asy
   // Installed before the page exists. This is not a CDP virtual authenticator.
   await context.credentials.install();
   const page = await context.newPage();
+  await manualPasskeyPrompts(page);
   const posts = { start: 0, finish: 0, cancel: 0, password: 0 };
   page.on('request', (request) => {
     if (request.method() !== 'POST') return;

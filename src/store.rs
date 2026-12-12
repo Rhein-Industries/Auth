@@ -493,7 +493,6 @@ macro_rules! read_table {
 }
 
 impl Store {
-    #[cfg(feature = "platform")]
     pub(crate) fn encrypted_at_rest(&self) -> bool {
         self.key.is_some()
     }
@@ -1326,6 +1325,20 @@ fn merge_changed_credentials(change: &mut Value, labels: &[&str]) {
 }
 
 impl Tx<'_> {
+    /// Compare against the active snapshot key, even if its file has since changed.
+    pub(crate) fn require_distinct_backup_key(&self, backup_key: &[u8; 32]) -> Result<()> {
+        use subtle::ConstantTimeEq;
+        if self
+            .key
+            .is_some_and(|key| bool::from(key.ct_eq(backup_key)))
+        {
+            return Err(Error::bad(
+                "Use a separate key for backups and database encryption",
+            ));
+        }
+        Ok(())
+    }
+
     pub fn changes(&self) -> Value {
         serde_json::json!(self.changes.borrow().values().collect::<Vec<_>>())
     }

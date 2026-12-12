@@ -409,7 +409,11 @@ pub enum Command {
     /// Create an instance, signing key and first administrator
     Init(local::InitArgs),
     /// Run the identity service with native TLS or a configured TLS reverse proxy
-    Serve,
+    Serve {
+        /// Require HTTPS, native TLS or a local proxy, encrypted storage, PostgreSQL TLS and MFA for human management
+        #[arg(long)]
+        hardened: bool,
+    },
     /// Provision a single-use browser setup proof in a private operator file (local, offline)
     PrepareSetup(local::PrepareSetupArgs),
     /// Check the connected instance
@@ -1495,9 +1499,9 @@ pub async fn run(cli: Cli) -> Result<()> {
             emit_local(&cli, &crate::agent::capabilities())?;
             return Ok(());
         }
-        Command::Serve => {
+        Command::Serve { hardened } => {
             let config = Config::load(&cli.config)?;
-            return crate::bootstrap::serve(config).await;
+            return crate::bootstrap::serve_with_profile(config, *hardened).await;
         }
         Command::Recovery { command } => {
             let config = Config::load(&cli.config)?;
@@ -2376,7 +2380,7 @@ pub async fn run(cli: Cli) -> Result<()> {
                 .call(Method::POST, "/api/keys/rotate", None, true)
                 .await?
         }
-        Command::Saml { command: SamlCommand::ImportSp { .. } } | Command::Init(..) | Command::PrepareSetup(..) | Command::MigratePostgres(..) | Command::Serve | Command::Pkce | Command::RecoverAdmin(..) | Command::Recovery { .. } | Command::ImportAuthentik(..) | Command::MigrationPreflight { .. } | Command::Schema { .. } | Command::Capabilities | Command::Validate { .. } | Command::Keygen(..) | Command::Restore(..) => {
+        Command::Saml { command: SamlCommand::ImportSp { .. } } | Command::Init(..) | Command::PrepareSetup(..) | Command::MigratePostgres(..) | Command::Serve { .. } | Command::Pkce | Command::RecoverAdmin(..) | Command::Recovery { .. } | Command::ImportAuthentik(..) | Command::MigrationPreflight { .. } | Command::Schema { .. } | Command::Capabilities | Command::Validate { .. } | Command::Keygen(..) | Command::Restore(..) => {
             unreachable!()
         }
     };

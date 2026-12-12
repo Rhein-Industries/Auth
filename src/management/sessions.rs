@@ -158,8 +158,8 @@ pub(crate) fn revoke_sessions(
             } else {
                 let (user, current) = core.session(tx, token)?;
                 let target = session(tx, target_id)?;
-                if target.identity.user_id != user.id && !user.admin {
-                    return Err(Error::forbidden());
+                if target.identity.user_id != user.id {
+                    core.require_admin_session(&user, &current)?;
                 }
                 // The current credential will be invalid after this write.
                 let receipt = (target.id != current.id).then(|| {

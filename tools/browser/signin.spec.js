@@ -6,7 +6,7 @@
 import { test as base, expect } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
 import { createHash, randomBytes } from 'node:crypto';
-import { fixtureStartupMs, startFixture, startRelyingParty } from './fixture.js';
+import { fixtureStartupMs, manualPasskeyPrompts, startFixture, startRelyingParty } from './fixture.js';
 import { totp, wrongCode } from './totp.js';
 
 let fixture, stopFixture, relyingParty;
@@ -152,6 +152,57 @@ const consentScopes = async (page) => (await page.locator('#consent-scopes li').
 // riAuth's uniform answer to a wrong password, code, unknown user or locked account.
 const INVALID = 'Check your username, password and code. After several failed attempts, sign-in pauses for 15 minutes.';
 
+test('password visibility stays local to the focused field on a small screen', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 640 });
+  await page.goto(`${fixture.issuer}/apps`);
+  const password = page.locator('#login-password');
+  const show = page.getByRole('button', { name: 'Show password', exact: true });
+  const hide = page.getByRole('button', { name: 'Hide password', exact: true });
+  await expect(password).toHaveAttribute('type', 'password');
+  await expect(show).toHaveAttribute('aria-controls', 'login-password');
+  for (const button of [show, page.locator('#login-otp-mode'), page.locator('#password-login')]) {
+    const box = await button.boundingBox();
+    expect(box.height).toBeGreaterThanOrEqual(44);
+    expect(box.x + box.width).toBeLessThanOrEqual(320);
+  }
+  await password.fill('local-only');
+  await show.click();
+  await expect(password).toBeFocused();
+  await expect(password).toHaveAttribute('type', 'text');
+  await expect(password).toHaveAttribute('autocomplete', 'current-password');
+  await expect(password).toHaveValue('local-only');
+  await hide.click();
+  await expect(password).toHaveAttribute('type', 'password');
+  await show.click();
+  await page.evaluate(() => window.dispatchEvent(new Event('blur')));
+  await expect(password).toHaveAttribute('type', 'password');
+  await expect(password).toHaveValue('local-only');
+  await show.click();
+  await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+  await expect(password).toHaveAttribute('type', 'password');
+  await show.click();
+  await password.press('Enter');
+  await expect(page.locator('#auth-error')).toBeFocused();
+  await expect(password).toHaveAttribute('type', 'password');
+  await expect(show).toBeVisible();
+  expect(await fitsWidth(page)).toBe(true);
+});
+
+test('the recovery action leaves space for eight digits at 320 px and 200% text', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 640 });
+  await page.goto(`${fixture.issuer}/apps`);
+  const code = page.locator('#login-otp');
+  await code.fill('01234567');
+  const allDigitsFit = () => code.evaluate((input) => input.scrollWidth <= input.clientWidth + 1);
+  expect(await allDigitsFit()).toBe(true);
+  await reflows(page);
+  expect(await allDigitsFit()).toBe(true);
+  await page.locator('#login-otp-mode').click();
+  await expect(code).toBeFocused();
+  await expect(code).toHaveAccessibleName('Recovery code');
+  expect(await fitsWidth(page)).toBe(true);
+});
+
 test('numeric OTP input validates before submitting, preserves pasted zeroes and separates recovery codes', async ({ page, browserName }) => {
   const attempts = [];
   await page.route('**/api/portal/login/password', async (route) => {
@@ -225,8 +276,13 @@ test('portal password and TOTP sign-in is accessible and keeps cookies out of Ja
   await page.keyboard.press('Tab');
   expect(await focusedId(page)).toBe('login-password');
   await page.keyboard.type(user.password);
-  await page.keyboard.press('Tab');
+  await page.keyboard.press(tabKey(browserName));
+  await expect(page.getByRole('button', { name: 'Show password' })).toBeFocused();
+  await page.keyboard.press('Space');
+  await expect(page.getByRole('button', { name: 'Hide password' })).toBeFocused();
+  await page.keyboard.press(tabKey(browserName));
   expect(await focusedId(page)).toBe('login-otp');
+  await expect(page.locator('#login-password')).toHaveAttribute('type', 'password');
   await page.keyboard.type(totp(user.totp_secret));
   await page.keyboard.press('Enter');
   await expect(page.locator('#catalogue')).toBeVisible();
@@ -447,13 +503,132 @@ test('RP logout confirmation signs this browser out', async ({ page, context }) 
   await expect(page.locator('#signin-account')).toBeHidden();
 });
 
-// Playwright's WebAuthn shim answers navigator.credentials in every engine. It tests the
-// pages and the server, not the browser's own WebAuthn. It is installed before the page
-// exists, as Playwright documents.
+// Simulate a browser without a matching credential. Autofill remains pending
+// until the user takes a different path. Real WebAuthn is covered below.
+async function pendingPasskeyOffer(page) {
+  await page.addInitScript(() => {
+    const modes = window.passkeyModes = [];
+    Object.defineProperty(window, 'PublicKeyCredential', { configurable: true, value: {
+      getClientCapabilities: async () => ({ immediateGet: true, conditionalGet: true })
+    } });
+    Object.defineProperty(navigator, 'credentials', { configurable: true, value: {
+      async get({ signal, mediation, uiMode }) {
+        modes.push(uiMode || mediation || 'manual');
+        if (mediation !== 'conditional') throw new DOMException('No match', 'NotAllowedError');
+        return new Promise((resolve, reject) => signal.addEventListener('abort', () => {
+          modes.push('aborted'); reject(new DOMException('Cancelled', 'AbortError'));
+        }, { once: true }));
+      }
+    } });
+  });
+}
+
+test('a site with passkeys disabled never asks the browser for a passkey', async ({ page }) => {
+  await pendingPasskeyOffer(page);
+  await page.route('**/api/capabilities', async (route) => {
+    const response = await route.fetch();
+    const state = await response.json();
+    state.feature_states['identity.passkeys'].usable = false;
+    await route.fulfill({ response, json: state });
+  });
+  const starts = [];
+  page.on('request', (r) => { if (r.url().endsWith('/passkey/start')) starts.push(r.method()); });
+  await page.goto(`${fixture.issuer}/apps`);
+  const username = page.locator('#login-username');
+  await expect(username).toBeVisible();
+  await expect(username).toHaveAttribute('autocomplete', 'username');
+  await expect(page.locator('#passkey-login')).toBeHidden();
+  await expect(page.locator('#auth-divider')).toBeHidden();
+  await expect(page.locator('#password-login')).toBeEnabled();
+  await username.focus();
+  expect(await page.evaluate(() => window.passkeyModes)).toEqual([]);
+  expect(starts).toEqual([]);
+});
+
+test('a quiet passkey offer keeps the password form usable and does not repeat on focus', async ({ page }) => {
+  await pendingPasskeyOffer(page);
+  await page.emulateMedia({ colorScheme: 'dark' });
+  await page.setViewportSize({ width: 390, height: 844 });
+  const actions = [];
+  page.on('request', (r) => { if (r.method() === 'POST' && r.url().includes('/login/passkey/')) actions.push(r.url().split('/').pop()); });
+  await page.goto(`${fixture.issuer}/apps`);
+  await expect(page.locator('#auth .brand-wordmark')).toHaveText('Auth by Rhein Industries');
+  await expect(page.locator('#login-username')).toHaveAttribute('autocomplete', 'username webauthn');
+  await expect.poll(() => page.evaluate(() => window.passkeyModes)).toEqual(['immediate', 'conditional']);
+  await expect(page.locator('#passkey-login')).toBeEnabled();
+  await expect(page.locator('#passkey-login-cancel')).toBeHidden();
+  await expect(page.locator('#auth-error')).toBeHidden();
+  await axe(page);
+  const refreshed = page.waitForResponse((r) => r.url().endsWith('/api/portal'));
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await refreshed;
+  await page.locator('#login-username').fill(fixture.users.bob.username);
+  await page.locator('#login-password').fill(fixture.users.bob.password);
+  await page.locator('#password-login').click();
+  await expect(page.locator('#catalogue')).toBeVisible();
+  await expect(page.locator('#workspace-navigation .brand-wordmark')).toHaveText('Auth by Rhein Industries');
+  await axe(page);
+  expect(await page.evaluate(() => window.passkeyModes)).toEqual(['immediate', 'conditional', 'aborted']);
+  expect(actions).toEqual(['start', 'cancel']);
+});
+
+test('choosing an external provider stops passkey autofill before leaving the portal', async ({ page }) => {
+  await pendingPasskeyOffer(page);
+  await page.route('**/api/portal/sources', (route) => route.fulfill({
+    json: { sources: [{ id: 'example', name: 'Example' }] }
+  }));
+  // Keep the page in the local fixture so we can check the alternate path.
+  await page.route('**/api/portal/sources/example/start', (route) => route.fulfill({
+    status: 503, json: { error: 'temporarily_unavailable', error_description: 'Provider unavailable' }
+  }));
+  await page.goto(`${fixture.issuer}/apps`);
+  await expect.poll(() => page.evaluate(() => window.passkeyModes)).toEqual(['immediate', 'conditional']);
+  const cancelled = page.waitForResponse((r) => r.url().endsWith('/login/passkey/cancel'));
+  await page.getByRole('button', { name: 'Continue with Example' }).click();
+  await expect(page.locator('#source-login [role="alert"]')).toHaveText('Provider unavailable');
+  expect((await cancelled).ok()).toBe(true);
+  expect(await page.evaluate(() => window.passkeyModes)).toEqual(['immediate', 'conditional', 'aborted']);
+  await expect(page.locator('#passkey-login')).toBeEnabled();
+  await expect(page.locator('#password-login')).toBeEnabled();
+});
+
+test('the explicit application sign-in button takes over autofill using one challenge', async ({ page }) => {
+  await pendingPasskeyOffer(page);
+  let starts = 0;
+  page.on('request', (r) => { if (r.url().endsWith('/passkey/start')) starts += 1; });
+  await page.goto(authorization(fixture.clients.consent).url);
+  await expect(page.locator('#signin-username')).toHaveAttribute('autocomplete', 'username webauthn');
+  await expect.poll(() => page.evaluate(() => window.passkeyModes)).toEqual(['immediate', 'conditional']);
+  await page.locator('#signin-passkey').click();
+  await expect(page.locator('#signin-error')).toHaveText('Passkey sign-in was cancelled or timed out. Select the button to try again.');
+  expect(await page.evaluate(() => window.passkeyModes)).toEqual(['immediate', 'conditional', 'aborted', 'manual']);
+  expect(starts).toBe(1);
+  await page.locator('#signin-passkey-cancel').click();
+  await expect(page.locator('#signin-error')).toBeHidden();
+  await expect(page.locator('#signin-passkey')).toBeFocused();
+});
+
+test('a device link only offers autofill and going back cancels it', async ({ page }) => {
+  await pendingPasskeyOffer(page);
+  await page.route('**/api/device/browser/ABCDE-FGHIJ', (route) => route.fulfill({ status: 401, json: { error: 'login_required' } }));
+  await page.goto(`${fixture.issuer}/device?user_code=ABCDE-FGHIJ`);
+  await expect(page.locator('#device-username')).toHaveAttribute('autocomplete', 'username webauthn');
+  await expect.poll(() => page.evaluate(() => window.passkeyModes)).toEqual(['conditional']);
+  await page.getByRole('button', { name: 'Show password' }).click();
+  await expect(page.locator('#device-password')).toHaveAttribute('type', 'text');
+  await page.locator('#device-signin-back').click();
+  await expect(page.locator('#device-enter')).toBeVisible();
+  await expect(page.locator('#device-password')).toHaveAttribute('type', 'password');
+  expect(await page.evaluate(() => window.passkeyModes)).toEqual(['conditional', 'aborted']);
+});
+
+// The Playwright WebAuthn shim handles navigator.credentials in every engine.
+// Install it before the page exists to exercise the manual sign-in journey.
 test('passkey enrollment and passwordless sign-in', async ({ context, browserName }) => {
   const user = fixture.users.passkey;
   await context.credentials.install();
   const page = await context.newPage();
+  await manualPasskeyPrompts(page);
   await page.goto(`${fixture.issuer}/apps`);
   test.skip(!(await page.evaluate(() => 'PublicKeyCredential' in window && isSecureContext)),
     'This engine build has no WebAuthn, so the pages hide their passkey buttons');
@@ -541,9 +716,20 @@ test('chromium native WebAuthn virtual authenticator', async ({ page, context, b
   const { credentials } = await cdp.send('WebAuthn.getCredentials', { authenticatorId });
   expect(credentials).toHaveLength(1);
   expect(credentials[0].isResidentCredential).toBe(true);
+  const immediate = await page.evaluate(async () => (await PublicKeyCredential.getClientCapabilities?.())?.immediateGet === true);
+  if (immediate) {
+    // A factor change leaves the browser signed out until the user returns.
+    await expect(page.locator('#passkey-login')).toBeFocused();
+    await page.goto(`${fixture.issuer}/apps`);
+    await expect(page.locator('#catalogue')).toBeVisible();
+    await expect(page.locator('#account-name')).toHaveText('Nat Native');
+    await expect(page.locator('#mfa-notice')).toBeHidden();
+    await page.getByRole('button', { name: 'Sign out' }).click();
+    await expect(page.locator('#auth')).toBeVisible();
+  }
   const request = authorization(fixture.clients.mfa);
   await page.goto(request.url);
-  await page.getByRole('button', { name: 'Sign in with a passkey' }).click();
+  if (!immediate) await page.getByRole('button', { name: 'Sign in with a passkey' }).click();
   await screen(page, 'consent');
   await page.getByRole('button', { name: 'Allow' }).click();
   const claims = await redeem(request, (await callback(page, request)).get('code'));
@@ -623,6 +809,7 @@ test('sign-in and consent work with the keyboard alone and pass axe', async ({ p
 });
 
 test('empty interaction credentials identify missing fields without a request', async ({ page, browserName }) => {
+  await manualPasskeyPrompts(page);
   await page.setViewportSize({ width: 320, height: 640 });
   const request = authorization(fixture.clients.consent, { prompt: 'consent' });
   let posts = 0;
@@ -681,6 +868,7 @@ test('empty interaction credentials identify missing fields without a request', 
 // second click lands on the decision. The page is never framed, so frame-ancestors cannot
 // help; decision buttons ignore clicks for a moment after the window is shown or focused.
 test('decision buttons ignore a click right after the window regains focus', async ({ page, context }) => {
+  await page.clock.install();
   const request = authorization(fixture.clients.consent, { prompt: 'consent' });
   await page.goto(request.url);
   await signIn(page, fixture.users.bob);
@@ -689,12 +877,16 @@ test('decision buttons ignore a click right after the window regains focus', asy
   page.on('request', (r) => { if (r.method() === 'POST' && r.url().endsWith('/decision')) decisions.push(r.url()); });
   const allow = page.locator('#consent-allow');
   await expect(allow).not.toHaveAttribute('aria-disabled', 'true');
+  // Keep the focus event and the real pointer click at the same instant even
+  // if the test runner is preempted between its two browser commands.
+  await page.clock.pauseAt(new Date(Date.now() + 2000));
   const box = await allow.boundingBox();
   // The popup closes and this window regains focus; the second click follows at once.
   await page.evaluate(() => window.dispatchEvent(new Event('focus')));
   await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
   await expect(allow).toHaveAttribute('aria-disabled', 'true');
-  await page.waitForTimeout(700);
+  await page.clock.runFor(700);
+  await page.clock.resume();
   expect(decisions).toEqual([]);
   await screen(page, 'consent');
   await expect(allow).not.toHaveAttribute('aria-disabled', 'true');
@@ -723,7 +915,7 @@ test.describe('on a phone-sized screen', () => {
     await screen(page, 'authenticate');
     expect(await fitsWidth(page)).toBe(true);
     // Inputs and the terminal summary are at least 44 px high (the app.css contract).
-    for (const selector of ['#signin-username', '#signin-password', '#signin-otp', '#signin-terminal > summary']) {
+    for (const selector of ['#signin-username', '#signin-password', '.password-toggle', '#signin-otp', '#signin-otp-mode', '#signin-terminal > summary']) {
       expect((await page.locator(selector).boundingBox()).height, `${selector} height`).toBeGreaterThanOrEqual(44);
     }
     await signIn(page, fixture.users.bob);
@@ -746,6 +938,7 @@ test.describe('on a phone-sized screen', () => {
 });
 
 test('empty required interaction code identifies its field without a request', async ({ page, context, browserName }) => {
+  await manualPasskeyPrompts(page);
   await page.setViewportSize({ width: 320, height: 640 });
   const request = authorization(fixture.clients.mfa);
   let posts = 0;
@@ -765,8 +958,11 @@ test('empty required interaction code identifies its field without a request', a
   await page.keyboard.press('Tab');
   expect(await focusedId(page)).toBe('signin-password');
   await page.keyboard.type(fixture.users.bob.password);
-  await page.keyboard.press('Tab');
+  await page.keyboard.press(tabKey(browserName));
+  await expect(page.getByRole('button', { name: 'Show password' })).toBeFocused();
+  await page.keyboard.press(tabKey(browserName));
   expect(await focusedId(page)).toBe('signin-otp');
+  await expect(otp).toHaveAccessibleDescription('(required)');
   await page.keyboard.press('Enter');
   await expect(error).toBeFocused();
   await expect(error).toHaveText('Enter your authenticator or recovery code, or sign in with a passkey.');

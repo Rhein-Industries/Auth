@@ -11,9 +11,10 @@
   <script src="__BASE__portal/assets/auth.js" defer></script>
   <script src="__BASE__portal/assets/source-stage.js" defer></script>
 </head>
-<body>
+<body class="signin-page">
 <main id="source-stage" class="standalone" data-authorization="__AUTHORIZATION__" data-stage="__STAGE__" data-resume="__RESUME__" data-cancel="__CANCEL__" data-continue="__CONTINUE__">
-  <div class="auth-panel">
+  <div class="auth-panel signin-card">
+    <div class="signin-brand"><img class="brand-mark" src="__BASE__portal/assets/riauth-mark.svg" alt="" aria-hidden="true"><span class="brand-wordmark">Auth <small>by Rhein Industries</small></span></div>
     <h1>Continue signing in</h1>
     <p id="stage-status" role="status">Checking your provider sign-in…</p>
     <form id="stage-form" novalidate>

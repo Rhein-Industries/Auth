@@ -22,7 +22,18 @@ CLI consequences:
 
 ## Passkeys in the browser
 
-The [portal](PORTAL.md#sign-in) and every sign-in page offer **Sign in with a passkey**.
+The [portal](PORTAL.md#sign-in) and application sign-in pages offer
+**Sign in with a passkey** when the browser and instance support it.
+
+On a fresh visit, browsers with immediate passkey support can offer a
+matching saved passkey automatically. Browsers with conditional autofill
+can suggest a passkey in **Username**. The browser controls which keys it
+offers, and the server still requires user verification. Dismissing the
+chooser leaves the sign-in form available. Focusing the window again or
+signing out does not reopen the chooser. Device links can offer autofill
+without opening a chooser automatically.
+Adding a passkey, confirming a specific account and approving an application
+each require a separate choice.
 
 - **Usernameless.** When no account is signed in, the browser offers the passkeys it holds for this host and sends no username. riAuth identifies the user from the credential and its user handle.
 - **Pinned re-authentication.** When a page re-authenticates the signed-in account (`prompt=login`, `max_age`, step-up, or the portal's confirm panel), the challenge lists that account's credentials, so non-discoverable keys work too.

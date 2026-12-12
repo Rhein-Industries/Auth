@@ -23,6 +23,42 @@ including mounts, readiness, TLS proxying and recovery ownership.
 
 ## TLS and process service
 
+The [systemd unit](../deploy/riauth.service) and both [production Compose
+examples](deployment-examples.md) run `riauth serve --hardened`.
+Use a matching binary whose `serve --help` lists this flag. The server
+checks the deployment configuration **before** opening a store, starting
+setup or listening for traffic.
+
+- Use an HTTPS issuer and an encrypted database with `database_key_file`.
+- For the main listener, configure [native TLS](#native-https) or bind to
+  loopback and include the local TLS proxy's exact address in
+  `trusted_proxies`, using the same address family as the listener.
+- With PostgreSQL, use TLS. The local `local_unencrypted` exception is disabled.
+
+Hardened native TLS and the supplied TLS proxy examples enable **one year
+of HTTP Strict Transport Security (HSTS)** on the issuer hostname. Confirm
+certificate renewal and HTTPS for all services on that host before enabling
+it. Browsers remember the policy across rollbacks. With another proxy on the
+loopback listener, set the header at that proxy.
+
+A startup policy refusal exits with status 2. Also test the actual TLS path,
+proxy headers and any separate protocol listeners. Plain `riauth serve`
+still supports the [local walkthrough](getting-started.md).
+
+With `--hardened`, a human administrator or delegated operator needs an MFA
+sign-in to use management permissions in the portal or API. A password-only
+session can enroll its first factor but receives HTTP 403 `mfa_required` for
+management. Sign in again with a passkey or with a password and authenticator
+code. Existing agent permissions and application sign-in policies still apply
+independently. Secure the first enrollment on an operator-only network.
+
+Use the flag on **every** service node. It belongs to the running process
+and is absent from backups and the stored node agreement. After an upgrade,
+restart or restore, check each node's authenticated `riauth doctor` response
+for both `"management_mfa_required": true` and `"encrypted_at_rest": true`.
+
+### New single-host installation
+
 For a single Linux host behind Caddy, create a dedicated `riauth` system user/group, install a verified binary at `/usr/local/bin/riauth`, and provision private directories. On a distribution with `useradd`, create the account first:
 
 ```sh
@@ -30,35 +66,85 @@ sudo useradd --system --user-group --home-dir /var/lib/riauth \
   --no-create-home --shell /usr/sbin/nologin riauth
 ```
 
-This example keeps the database key outside the state directory; a secret-manager mount at the same path can replace the locally generated key:
+The following example creates a password-backed administrator who then
+enrolls an authenticator. For a passkey-only first administrator, follow
+[browser setup](browser-bootstrap.md#prepare-ownership) in place of `init`.
+Keep the database key outside the state directory. A secret-manager mount
+can provide it at the same path.
 
 ```sh
 sudo install -o root -g root -m 0755 /path/to/verified/riauth /usr/local/bin/riauth
 sudo install -o root -g root -m 0755 /path/to/verified/riauth-maintenance /usr/local/bin/riauth-maintenance
 sudo install -d -o riauth -g riauth -m 0700 /var/lib/riauth /etc/riauth
 sudo -u riauth /usr/local/bin/riauth-maintenance keygen --out /etc/riauth/database.key
-sudo -u riauth sh -c 'cd /var/lib/riauth && /usr/local/bin/riauth-maintenance init --issuer https://id.example.com --listen 127.0.0.1:9000 --database-key-file /etc/riauth/database.key'
+sudo -u riauth /usr/local/bin/riauth-maintenance --config /etc/riauth/riauth.toml init \
+  --issuer https://id.example.com --listen 127.0.0.1:9000 \
+  --data-dir /var/lib/riauth/data --database-key-file /etc/riauth/database.key
 ```
 
-`init` prompts for the first administrator password and writes `/var/lib/riauth/riauth.toml`. Review the generated configuration before starting the service. If Caddy connects over loopback, set the top-level `trusted_proxies = ["127.0.0.1"]`; use the actual socket peer if it differs. Replace the hostname in the [Caddy example](../deploy/Caddyfile), and arrange for Caddy to serve the public HTTPS issuer. The example overwrites `X-Forwarded-For` with the socket client's address.
+`init` prompts for the first administrator password. Edit
+`/etc/riauth/riauth.toml` as the host operator. Set the existing top-level
+`trusted_proxies = ["127.0.0.1"]` for the [Caddy example](../deploy/Caddyfile).
+Use the actual socket peer if it differs. Replace the hostname in Caddy and
+arrange certificate renewal. Keep the new issuer restricted to the operator
+until enrollment and recovery checks are complete.
 
-From a source checkout, install the [systemd unit](../deploy/riauth.service), which uses this binary and state path:
+After review, give the service account read access to its private files and
+make the directory operator-owned. The unit mounts the configuration read-only
+and grants persistent write access to the state directory. Keep the database
+directory writable for redb's ownership checks.
 
 ```sh
+sudo chown root:riauth /etc/riauth
+sudo chmod 0750 /etc/riauth
+sudo chown riauth:riauth /etc/riauth/riauth.toml /etc/riauth/database.key
+sudo chmod 0400 /etc/riauth/riauth.toml /etc/riauth/database.key
+sudo systemd-analyze verify deploy/riauth.service
 sudo install -o root -g root -m 0644 deploy/riauth.service /etc/systemd/system/riauth.service
 sudo systemctl daemon-reload
 sudo systemctl enable --now riauth
 curl --fail --silent http://127.0.0.1:9000/readyz
 ```
 
-Once the HTTPS proxy is serving the issuer, use an operator account to check the remote CLI:
+On a private terminal, enroll an authenticator for a new password-backed
+administrator over HTTPS. The enrollment output contains the authenticator
+secret. Keep it out of logs and shell history. Confirm the enrollment with
+the current code, then wait for a new code to sign in again.
 
 ```sh
 riauth --server https://id.example.com login admin
+riauth --server https://id.example.com mfa enroll
+riauth --server https://id.example.com mfa confirm
+riauth --server https://id.example.com login admin --mfa
 riauth --server https://id.example.com doctor
 ```
 
-The unit confines writes to its state directory and runs without capabilities. Configuration and encryption keys must be readable by the service account. It is an example; validate it on the target Linux distribution. Keep `/var/lib/riauth`, `/etc/riauth` and administrator session files private.
+For a [passkey-only administrator](passkeys.md), enroll the backup on a separate
+device and test both credentials before disabling the original account. Check
+that your [CLI and backup workflow](platform-guide.md) supports that choice first.
+
+### Upgrading an existing systemd installation
+
+1. Verify the binary supports `--hardened`. Test MFA for at least one
+   administrator and prepare an independent recovery option before cutover.
+   Back up the store, keys, configuration and previous unit. For plaintext
+   storage, use the [encrypted restore procedure](#encrypted-backup-and-restore) into a fresh directory. Adding a
+   key path alone does not encrypt an existing store. Preserve the original
+   issuer. An HTTP evaluation instance needs a separately planned migration.
+2. Stop the old service. Copy its reviewed configuration to
+   `/etc/riauth/riauth.toml` without replacing an existing file. Resolve **all**
+   relative paths against the old configuration directory first. In particular,
+   `data_dir = "data"` beside `/var/lib/riauth/riauth.toml` becomes
+   `data_dir = "/var/lib/riauth/data"`. Keep the existing database key. Do not
+   rerun `init` or `keygen`.
+3. Check service-account access, apply the permissions and unit above, and
+   verify readiness, public discovery, MFA and one application login. If the
+   rollout fails, stop the new service before [rolling back](#upgrade-and-rollback).
+
+### Reverse proxy trust
+
+Limit access to the host running a trusted loopback proxy. On shared hosts,
+use native TLS without forwarded trust.
 
 riAuth walks forwarded chains from the right, skipping trusted addresses, and ignores them from every other peer. Malformed chains from trusted peers are rejected. This follows the trust boundary described in [Caddy's reverse-proxy documentation](https://caddyserver.com/docs/caddyfile/directives/reverse_proxy).
 
@@ -85,18 +171,20 @@ policy continues to reject an unmet device proof at request time.
 
 ## Container
 
-The Dockerfile uses pinned Rust and Debian image digests, a locked Cargo dependency graph and UID/GID 10001. No data, credentials or local target directory enter the build context.
+The Dockerfile pins the Rust and Debian images by digest, uses locked Rust
+dependencies and runs as UID/GID 10001. These Linux commands build the
+image locally and check the single-host Compose configuration.
 
 ```sh
 docker build -t riauth:development .
-docker volume create riauth-data
-docker run --rm -it -v riauth-data:/data riauth:development \
-  init --issuer https://id.example.com --listen 0.0.0.0:9000
-docker run --rm --name riauth -v riauth-data:/data \
-  -p 127.0.0.1:9000:9000 riauth:development serve
+export RIAUTH_IMAGE=riauth:development
+docker compose -f deploy/compose-small.yml --profile tools config --quiet
 ```
 
-Put TLS in front of the loopback-published port. Set proxy trust to the actual container-side peer address if you use forwarded headers. The example starts with an unencrypted store; for database encryption, mount a private key readable by UID 10001 outside the data volume, pass its path to `init --database-key-file`, and keep that mount available to `serve`. Back up the key separately. A container `--json capabilities` smoke check does not initialize storage or start the HTTP listener; validate service startup, other CPU architectures and your proxy deployment separately.
+With this image selected, follow [one small instance](deployment-examples.md#one-small-instance-redb-and-a-host-tls-proxy)
+to provision the database key, initialize encrypted storage and set up the
+local HTTPS proxy. Keep the production configuration outside the data volume.
+Use [the Docker walkthrough](docker.md) for loopback evaluation.
 
 ## Encrypted backup and restore
 
@@ -110,7 +198,12 @@ riauth-maintenance init --database-key-file database.key
 riauth serve
 ```
 
-While the service runs, use the same working directory in another terminal to sign in, generate a **separate backup key**, and take a backup. `backup` is an authenticated request to the running service; `restore` is a local offline operation that creates a new directory. Keep the backup key in your recovery secret store. `backup` streams the archive into a private file beside `--out` and gives it that name only after the whole archive authenticates:
+Keep the service running and open another terminal in the same directory.
+Generate a **separate backup key** and keep it in your recovery secret store.
+Both v2 and v3 exports reject the active database key, even under a different
+filename. The CLI streams an authenticated backup to a private file beside
+`--out` and publishes that file only after verifying the whole archive.
+The offline restore creates a new directory.
 
 ```sh
 riauth login admin
@@ -186,8 +279,12 @@ For break-glass administrator recovery, stop every server connected to the store
 
 ```sh
 riauth-maintenance --config /path/to/riauth.toml recover-admin admin --password-stdin --reset-mfa
-riauth --config /path/to/riauth.toml serve
 ```
+
+Restart the normal service with the same startup flags, including
+`--hardened` for the production profile. After a reset, restrict access to
+operators while the recovered administrator enrolls a replacement factor.
+Sign in with MFA and verify `riauth doctor` before reopening traffic.
 
 Supply a new password on standard input. Omit `--reset-mfa` when a password-backed administrator still has its authenticator code and needs the enrolled factors preserved. A passkey-only administrator with an authenticator app can also keep its factors and use that code with the new password. The last enabled administrator is protected during ordinary management. Verify the recovered login and applications, then enroll replacement passkeys before relying on passwordless access again.
 

@@ -153,6 +153,70 @@ fn rejects(directory: &Path, name: &str, bytes: &[u8], key: &Path) -> riauth::er
 }
 
 #[test]
+fn both_exports_require_a_key_distinct_from_the_active_database_key() {
+    let f = common::backend::Backend::EncryptedRedb.fixture();
+    let path = f.core.config.database_key_file.as_ref().unwrap();
+    let storage_key = riauth::config::read_private_secret(path, 128).unwrap();
+    let backup_key = riauth::crypto::random_token("");
+    // The file may have been replaced since this store opened.
+    riauth::config::write_private(path, riauth::crypto::random_token("").as_bytes(), true).unwrap();
+
+    let v2 = f.core.backup(&f.admin, &storage_key).unwrap_err();
+    assert_eq!(v2.code, "invalid_request");
+    let mut out = Vec::new();
+    let v3 = f
+        .core
+        .backup_stream(&f.admin, &storage_key, &mut out, StreamOptions::default())
+        .unwrap_err();
+    assert_eq!(v3.code, "invalid_request");
+    assert!(out.is_empty());
+
+    f.core.backup(&f.admin, &backup_key).unwrap();
+    f.core
+        .backup_stream(&f.admin, &backup_key, &mut out, StreamOptions::default())
+        .unwrap();
+    assert!(out.starts_with(MAGIC));
+}
+
+#[tokio::test]
+async fn backup_key_policy_returns_json_before_starting_an_http_download() {
+    use axum::{
+        body::Body,
+        http::{Request, StatusCode},
+    };
+    use http_body_util::BodyExt;
+    use tower::ServiceExt;
+
+    let f = common::backend::Backend::EncryptedRedb.fixture();
+    let key =
+        riauth::config::read_private_secret(f.core.config.database_key_file.as_ref().unwrap(), 128)
+            .unwrap();
+    let app = riauth::api::router(f.core.clone());
+    for path in ["/api/operations/backup", "/api/operations/backup/stream"] {
+        let request = Request::post(path)
+            .header("content-type", "application/json")
+            .header("authorization", format!("Bearer {}", f.admin))
+            .body(Body::from(
+                serde_json::json!({"encryption_key": key.as_str()}).to_string(),
+            ))
+            .unwrap();
+        let response = app.clone().oneshot(request).await.unwrap();
+        assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+        assert_eq!(response.headers()["content-type"], "application/json");
+        assert!(!response.headers().contains_key("content-disposition"));
+        let body = response.into_body().collect().await.unwrap().to_bytes();
+        let error: Value = serde_json::from_slice(&body).unwrap();
+        assert_eq!(error["error"], "invalid_request");
+        assert!(
+            error["error_description"]
+                .as_str()
+                .unwrap()
+                .contains("separate key")
+        );
+    }
+}
+
+#[test]
 fn stream_backup_restores_identity_with_the_same_recovery_policy_as_v2() {
     let seed = Seed::new(600);
     let before = seed.snapshot();

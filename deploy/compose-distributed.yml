@@ -1,5 +1,5 @@
 # Run one copy on each Linux service host. PostgreSQL and the TLS load balancer
-# are operated separately. Every riAuth process runs HTTP and all built-in workers.
+# are operated separately. Every riAuth process runs HTTPS and all built-in workers.
 name: riauth-node
 services:
   riauth:
@@ -10,13 +10,16 @@ services:
     entrypoint:
       - /bin/sh
       - -ec
-      - 'grep -Fqx "[postgres]" /config/riauth.toml && exec /usr/local/bin/riauth --config /config/riauth.toml serve'
+      - 'grep -Fqx "[postgres]" /config/riauth.toml && exec /usr/local/bin/riauth --config /config/riauth.toml serve --hardened'
     command: []
     read_only: true
+    cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
+    ulimits:
+      core: 0
     tmpfs:
-      - /data:uid=10001,gid=10001,mode=0700
-      - /tmp:rw,nosuid,nodev,size=64m
+      - /data:rw,nosuid,nodev,noexec,uid=10001,gid=10001,mode=0700
+      - /tmp:rw,nosuid,nodev,noexec,size=64m,uid=10001,gid=10001,mode=0700
     volumes:
       - type: bind
         source: ../deployment-private/distributed
@@ -25,7 +28,7 @@ services:
         bind:
           create_host_path: false
     healthcheck:
-      test: ["CMD", "/usr/local/bin/riauth", "--server", "http://127.0.0.1:9000", "--session-file", "/tmp/riauth-health-session", "--request-timeout", "5", "status"]
+      test: ["CMD", "/usr/local/bin/riauth", "--server", "https://127.0.0.1:9000", "--ca-cert", "/config/node-ca.pem", "--session-file", "/tmp/riauth-health-session", "--request-timeout", "5", "status"]
       interval: 15s
       timeout: 8s
       retries: 3
@@ -40,8 +43,14 @@ services:
     user: "10001:10001"
     network_mode: host
     entrypoint: ["/usr/local/bin/riauth", "--config", "/config/riauth.toml"]
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    ulimits:
+      core: 0
     tmpfs:
-      - /data:uid=10001,gid=10001,mode=0700
+      - /data:rw,nosuid,nodev,noexec,uid=10001,gid=10001,mode=0700
+      - /tmp:rw,nosuid,nodev,noexec,size=64m,uid=10001,gid=10001,mode=0700
     volumes:
       - type: bind
         source: ../deployment-private/distributed

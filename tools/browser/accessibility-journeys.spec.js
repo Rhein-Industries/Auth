@@ -232,6 +232,46 @@ test('empty sign-in marks each missing field invalid', async ({ page, browserNam
   await fits(page);
 });
 
+test('the mobile administration menu works by keyboard and stays open on desktop', async ({ page, browserName }) => {
+  await page.setViewportSize({ width: 320, height: 700 });
+  await page.goto(`${fixture.issuer}/apps`);
+  await page.locator('#login-username').fill(fixture.admin.username);
+  await page.locator('#login-password').fill(fixture.admin.password);
+  await page.locator('#password-login').click();
+  await page.locator('#admin-link').click();
+  await expect(page.locator('#view h1')).toHaveText('Applications');
+  await expect(page.locator('.brand-wordmark')).toHaveText('Auth by Rhein Industries');
+  const toggle = page.getByRole('button', { name: 'Administration menu' });
+  const sections = page.locator('#nav');
+  await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+  await expect(sections).toBeHidden();
+  await fits(page);
+  await tabTo(page, browserName, 'nav-toggle');
+  await page.keyboard.press('Enter');
+  await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+  await expect(sections).toBeVisible();
+  await expect(page.locator('.admin-apps-link')).toBeVisible();
+  await fits(page);
+  await axe(page);
+  await page.keyboard.press(tabKey(browserName));
+  await expect(sections.getByRole('link', { name: /^Applications/ })).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(sections).toBeHidden();
+  await expect(toggle).toBeFocused();
+  await page.keyboard.press('Space');
+  await page.keyboard.press(tabKey(browserName));
+  await page.keyboard.press(tabKey(browserName));
+  await expect(sections.getByRole('link', { name: /^People/ })).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(sections).toBeHidden();
+  await expect(page.locator('#view h1')).toHaveText('People');
+  await expect(page.locator('#view h1')).toBeFocused();
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await expect(toggle).toBeHidden();
+  await expect(sections).toBeVisible();
+  await expect(sections.locator('[aria-current="page"]')).toHaveAttribute('data-section', 'people');
+});
+
 test('empty administrator password confirmation focuses the error', async ({ page, browserName }) => {
   test.setTimeout(90000);
   const admin = fixture.admin;

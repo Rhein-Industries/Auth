@@ -351,9 +351,7 @@ impl Core {
         let limit = options.limits.max_frame_bytes;
         let StreamId(stream_id) = stream_id;
         self.store.read(|tx| {
-            self.management(tx, token, "operations.backup", "operations/backup")?;
-            let mut config = self.config.clone();
-            config.database_key_file = None;
+            let config = self.backup_config(tx, token, &key)?;
             let created_at = now();
             let mut writer = FrameWriter {
                 out: &mut *out,

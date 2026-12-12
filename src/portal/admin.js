@@ -54,7 +54,8 @@
   const byName = (a, b) => a.localeCompare(b, undefined, { sensitivity: "base" });
   function announce(text) { $("announcement").textContent = ""; setTimeout(() => { $("announcement").textContent = text; }, 30); }
   function toast(text) {
-    clearTimeout(toastTimer); $("toast").textContent = text; $("toast").hidden = false; announce(text);
+    // The visible toast is itself a status region. Announce each save only once.
+    clearTimeout(toastTimer); $("toast").hidden = false; $("toast").textContent = text;
     toastTimer = setTimeout(() => { $("toast").hidden = true; }, 5000);
   }
   const rtf = typeof Intl.RelativeTimeFormat === "function" ? new Intl.RelativeTimeFormat(undefined, { numeric: "auto" }) : null;
@@ -117,6 +118,7 @@
     if (text) return text;
     if (error.status === 0) return "riAuth didn't answer, so the change may or may not have been saved. Trying again reuses the same request key, so it is applied at most once.";
     if (revisionConflict(error)) return CONFLICT;
+    if (error.status === 403 && error.code === "mfa_required") return "Sign in with a passkey or authenticator code to administer riAuth.";
     if (error.status === 403) return "Your account isn't allowed to make this change.";
     if (error.status === 404) return "This item no longer exists. Someone may have removed it; reload to see the current state.";
     if (error.status === 429) return "Too many requests from this network. Wait a minute, then try again.";
@@ -200,15 +202,17 @@
     const who = data.me && data.me.user ? data.me.user.username : null;
     const content = {
       signin: ["i-lock", "Sign in to administer riAuth", "Your session ended or this browser isn't signed in. Sign in on your applications page with an administrator account, then come back to this page.", "Go to sign-in", false],
+      mfa: ["i-lock", "Administration requires MFA", "Sign out and sign in again with a passkey or with your password and an authenticator code. If you haven't set up either option, open Sign-in and security to get started.", "Sign-in and security", true],
       forbidden: ["i-shield", "Administrator access required", `${who ? `You're signed in as ${who}, which isn't an administrator.` : "This account isn't an administrator."} Ask an administrator for access, or sign in with another account.`, "Your applications", false],
       offline: ["i-cloud", "We couldn't reach riAuth", "Nothing was changed. Check the connection, then try again.", "Your applications", true],
     }[kind];
     $("gate-icon").firstElementChild.setAttribute("href", `#${content[0]}`);
     $("gate-title").textContent = content[1]; $("gate-text").textContent = content[2];
     $("gate-link").textContent = content[3]; $("gate-retry").hidden = !content[4];
-    $("account").hidden = kind !== "forbidden" || !who;
+    $("gate-link").href = `${base}${kind === "mfa" ? "apps/security" : "apps"}`;
+    $("account").hidden = !["forbidden", "mfa"].includes(kind) || !who;
     for (const id of ["count-applications", "count-people", "count-groups", "count-workflows", "count-deliveries", "count-security"]) $(id).textContent = "—";
-    connection(kind === "offline" ? "Offline" : "Not signed in");
+    connection(kind === "offline" ? "Offline" : kind === "mfa" ? "MFA required" : "Not signed in");
     screen("gate"); $("gate-title").focus();
   }
   const sameSession = (before, after) => before?.user?.id === after?.user?.id
@@ -253,7 +257,7 @@
         data.me = null;
         try { data.me = { user: (await api("GET", "portal")).user }; } catch { /* the gate text copes */ }
         if (data.me && data.me.user) account();
-        gate("forbidden");
+        gate(error.code === "mfa_required" ? "mfa" : "forbidden");
       } else if (loaded) { connection("Offline"); toast("Couldn't refresh. Showing the last loaded data."); }
       else gate("offline");
     }
@@ -2209,7 +2213,26 @@
   }
 
   // ---- Wiring ------------------------------------------------------------------------------
+  // Keep older themes that expose the whole navigation usable.
+  const navToggle = $("nav-toggle");
+  if (navToggle) {
+    const expanded = () => navToggle.getAttribute("aria-expanded") === "true";
+    const collapse = () => {
+      if (!expanded()) return;
+      navToggle.setAttribute("aria-expanded", "false");
+      navToggle.focus();
+    };
+    navToggle.hidden = false;
+    navToggle.addEventListener("click", () => navToggle.setAttribute("aria-expanded", String(!expanded())));
+    $("nav").addEventListener("click", (event) => {
+      if (event.target.closest("a") && !event.ctrlKey && !event.metaKey && !event.shiftKey) collapse();
+    });
+    navToggle.closest("aside").addEventListener("keydown", (event) => {
+      if (event.key === "Escape" && expanded()) { event.preventDefault(); collapse(); }
+    });
+  }
   window.addEventListener("hashchange", () => {
+    navToggle?.setAttribute("aria-expanded", "false");
     workflowRouteGeneration++; workflowPlan = null;
     if (isRoute()) render({ focus: true });
   });
