@@ -64,7 +64,7 @@ pub struct Bootstrap {
     pub config: Config,
     pub store: Store,
     instance: String,
-    runtime: Arc<crate::capability::RuntimeStatus>,
+    pub(crate) runtime: Arc<crate::capability::RuntimeStatus>,
 }
 
 fn local(config: &Config) -> Result<()> {
@@ -384,12 +384,53 @@ fn invalid_ceremony() -> Error {
     )
 }
 
+/// Additional deployment requirements for an already validated Config. Keep
+/// these on the service command so restoring a TOML file cannot turn them off.
+fn require_hardened_serving(config: &Config) -> Result<()> {
+    if !config.issuer.starts_with("https://") {
+        return Err(Error::bad("Hardened serving requires an HTTPS issuer"));
+    }
+    if config.tls_cert_file.is_none() {
+        let listener = config.listen.ip();
+        if !listener.is_loopback()
+            || !config
+                .trusted_proxies
+                .iter()
+                .any(|ip| ip.is_loopback() && ip.is_ipv4() == listener.is_ipv4())
+        {
+            return Err(Error::bad(
+                "Hardened serving requires native TLS or a loopback listener with a local TLS proxy in trusted_proxies",
+            ));
+        }
+    }
+    if config.database_key_file.is_none() {
+        return Err(Error::bad(
+            "Hardened serving requires database_key_file and an encrypted store",
+        ));
+    }
+    if config
+        .postgres
+        .as_ref()
+        .is_some_and(|pg| pg.local_unencrypted)
+    {
+        return Err(Error::bad("Hardened serving requires PostgreSQL TLS"));
+    }
+    Ok(())
+}
+
 pub async fn serve(config: Config) -> anyhow::Result<()> {
+    serve_with_profile(config, false).await
+}
+
+pub(crate) async fn serve_with_profile(config: Config, hardened: bool) -> anyhow::Result<()> {
     let admission = config.validate_with_extension_admission()?;
-    let runtime = Arc::new(
-        crate::capability::RuntimeStatus::from_extension_admission(admission)
-            .with_frontend(&config)?,
-    );
+    if hardened {
+        require_hardened_serving(&config)?;
+    }
+    let mut runtime = crate::capability::RuntimeStatus::from_extension_admission(admission)
+        .with_frontend(&config)?;
+    runtime.hardened = hardened;
+    let runtime = Arc::new(runtime);
     // Inspect once and release the backend before opening the selected runtime.
     let selected = config.clone();
     let initialized = tokio::task::spawn_blocking(move || -> Result<bool> {
@@ -511,6 +552,10 @@ pub(crate) fn router_with_signal(
                 get(setup_builtin),
             )
             .route(&format!("{base}/portal/assets/auth.js"), get(setup_builtin))
+            .route(
+                &format!("{base}/portal/assets/appearance.js"),
+                get(setup_builtin),
+            )
             .route(&format!("{base}/portal/assets/app.css"), get(setup_builtin))
             .route(
                 &format!("{base}/portal/assets/riauth-mark.svg"),
@@ -814,6 +859,31 @@ fn closed_browser_page(base: &str) -> Response {
         "This instance already has an administrator. Sign in with your account.",
         Some((&format!("{base}apps"), "Continue to sign in")),
     )
+}
+
+#[cfg(test)]
+mod profile_tests {
+    use super::*;
+
+    #[test]
+    fn hardened_serving_allows_native_tls_and_local_tls_termination() {
+        let mut config = Config {
+            issuer: "https://id.example.com".into(),
+            database_key_file: Some("database.key".into()),
+            listen: "[::1]:9000".parse().unwrap(),
+            trusted_proxies: vec!["::1".parse().unwrap()],
+            ..Config::default()
+        };
+        config.validate().unwrap();
+        require_hardened_serving(&config).unwrap();
+
+        config.listen = "0.0.0.0:9443".parse().unwrap();
+        config.trusted_proxies.clear();
+        config.tls_cert_file = Some("cert.pem".into());
+        config.tls_key_file = Some("key.pem".into());
+        config.validate().unwrap();
+        require_hardened_serving(&config).unwrap();
+    }
 }
 
 #[cfg(all(test, feature = "test-support"))]

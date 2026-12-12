@@ -12,7 +12,7 @@
 // integration job is written to run this file headless; Firefox and WebKit skip.
 import { readFile } from 'node:fs/promises';
 import { test, expect } from '@playwright/test';
-import { fixtureStartupMs, startFixture } from './fixture.js';
+import { fixtureStartupMs, manualPasskeyPrompts, startFixture } from './fixture.js';
 
 const VIEWPORT = { width: 390, height: 844 };
 const PASSWORD = 'invite-password-accept-123';
@@ -215,6 +215,7 @@ test('invitation acceptance offers a first passkey and rejects expiry and replay
     else if (url.endsWith('/api/portal/account/accept')) posts.password += 1;
   });
   const cdp = await context.newCDPSession(page);
+  await manualPasskeyPrompts(page);
   await cdp.send('WebAuthn.enable');
   const { authenticatorId } = await cdp.send('WebAuthn.addVirtualAuthenticator', {
     options: {

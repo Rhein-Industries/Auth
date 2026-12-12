@@ -11,7 +11,7 @@
     document.documentElement.dataset.theme = choice === "system" ? system.matches ? "dark" : "light" : choice;
     for (const control of document.querySelectorAll("[data-appearance]")) control.value = choice;
     const meta = document.querySelector('meta[name="theme-color"]');
-    if (meta) meta.content = document.documentElement.dataset.theme === "dark" ? "#111522" : "#f7f8fc";
+    if (meta) meta.content = document.documentElement.dataset.theme === "dark" ? "#141619" : "#fbfbfa";
   }
   function set(value) {
     choice = valid(value);

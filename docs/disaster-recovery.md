@@ -69,8 +69,15 @@ change.
 | **A copy of `riauth.toml`** | Lists the referenced paths and settings you must provision *before* restoring. The archive's copy can be read only by restoring it. It omits `database_key_file` and comments. | Recoverable from the archive after restore, but some Platform files must exist before restore can finish. See [Restore order](#restore-order). |
 | **The exact server and maintenance artifacts**: edition, release version and checksums | Restore and recovery commands must run with the deployment's edition, at the same release that made the archive. See [Choose the binary](#choose-the-binary). | Rebuild the same edition and revision from source, or download the release again. |
 
-Make the backup key and the database key **different** keys. riAuth does not enforce
-this. Both key files must be owner-only (mode 0600 or 0400), at most 128 bytes,
+Make the backup key and the database key **different** keys. Both v2 and v3
+exports reject the active database key before writing archive bytes. If an
+older deployment reused a key, provision a new, independent backup key for
+future exports. Retain the original key for the existing archives and live
+store. Restore can still read earlier archives. Supply an independent
+`--database-key-file` at restore time to encrypt the new store. Omitting it
+creates a plaintext store, which `serve --hardened` refuses to open.
+
+Both key files must be owner-only (mode 0600 or 0400), at most 128 bytes,
 and must decode to 32 bytes. `riauth backup` sends the backup key to the running
 server in its request body, and the server performs the encryption. Use the HTTPS
 issuer for remote backups, and treat the serving host as able to read the key while
@@ -245,9 +252,11 @@ stop every node and fence a former database primary; see [availability](availabi
 
    Do this within seven days of restore, so that queued back-channel logouts are
    still delivered.
-9. **Start one process, not yet public.** Run `riauth --config restored/riauth.toml serve`
-   and run the [validation checks](#validation-checks) before you move DNS or the
-   load balancer.
+9. **Start one process with traffic restricted.** Retain the deployment's
+   startup flags. For the [production profile](operations.md#tls-and-process-service),
+   run `riauth --config restored/riauth.toml serve --hardened`. Verify the
+   authenticated `doctor` response for each node and run the
+   [validation checks](#validation-checks) before moving DNS or the load balancer.
 10. **PostgreSQL with several nodes.** Copy the restored `riauth.toml`, the database
     key and every referenced file to each node at the **same absolute paths**:
     restore writes the database key and PostgreSQL paths as absolute paths from the
@@ -276,7 +285,7 @@ recovery ID.
 | Check | How | What it proves |
 | --- | --- | --- |
 | Gate open | `riauth --config <file> recovery status` shows no pending recovery | `recovery complete` was recorded |
-| Readiness | `curl --fail http://127.0.0.1:9000/readyz` on each node | Storage, schema, index and release activation match this binary |
+| Readiness | Check `/readyz` on each node with its configured transport and trusted CA, as in the [deployment examples](deployment-examples.md). | Storage, schema, index and release activation match this binary |
 | Edition | `riauth --json capabilities` on each node | The same edition and capabilities everywhere |
 | Discovery and keys | `curl --fail https://<issuer>/.well-known/openid-configuration`, then fetch its `jwks_uri` | Issuer and published keys match what relying parties expect |
 | Administrator | `riauth --server https://<issuer> login admin`, then `riauth --server https://<issuer> doctor` | Sign-in works; `doctor` reports the schema, the enabled-administrator count behind `healthy`, the active signing key id once the stored active key yields its public JWK, and whether `database_key_file` is configured. It checks no remote signer, other signing domain, or key file contents; the next row proves signing |

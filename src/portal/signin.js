@@ -45,6 +45,9 @@
   const fill = (text) => text.replaceAll("{App}", app());
   function announce(text) { $("signin-announcement").textContent = text; }
   function show(name, title) {
+    if (name !== "authenticate" && current === "authenticate") {
+      void flow?.cancel(); $("signin-passkey-cancel").hidden = true;
+    }
     for (const id of ["loading", "authenticate", "consent", "logout", "message"]) $(`signin-${id}`).hidden = id !== name;
     document.title = `${title} · riAuth`;
     if (current === name) return;
@@ -133,7 +136,6 @@
   function render(next) {
     const previous = state;
     state = next;
-    if (next.status !== "authenticate") { void flow?.cancel(); $("signin-passkey-cancel").hidden = true; }
     if (next.status === "complete" || next.status === "done") { proceed(next); return; }
     if (next.status === "unavailable") unavailable(next);
     else if (next.kind === "logout") logout(next);
@@ -175,11 +177,14 @@
     $("signin-form").hidden = configuredPasskey;
     $("signin-passkey").hidden = configuredTotp || !RiAuthCapabilities.usable("identity.passkeys") || !RiAuth.passkeysAvailable();
     $("signin-divider").hidden = configuredPasskey || configuredTotp || !RiAuthCapabilities.usable("identity.passkeys") || !RiAuth.passkeysAvailable();
-    $("signin-passkey").textContent = configuredPasskey ? "Verify with your passkey" : "Sign in with a passkey";
+    const passkeyLabel = $("signin-passkey").querySelector("span") || $("signin-passkey");
+    passkeyLabel.textContent = configuredPasskey ? "Verify with your passkey" : "Sign in with a passkey";
     $("signin-passkey-cancel").textContent = configuredPasskey ? "Cancel passkey verification" : "Cancel passkey sign-in";
     // Keep what the user typed across polls; reset it when the account changes.
     const changed = current !== "authenticate" || previous?.session_ref !== next.session_ref || previous?.pinned !== next.pinned;
     $("signin-username").readOnly = pinned;
+    const offerPasskey = !pinned && !configuredPasskey && !$("signin-passkey").hidden;
+    $("signin-username").autocomplete = offerPasskey ? "username webauthn" : "username";
     if (pinned) $("signin-username").value = account.username;
     else if (changed) $("signin-username").value = account?.username || "";
     const mfa = next.requirements?.mfa === true;
@@ -190,14 +195,15 @@
     if (changed) RiAuth.otp("signin-otp").reset();
     RiAuth.otp("signin-otp").configure({
       recoveryAllowed: !configuredTotp,
-      label: configuredTotp ? "Current authenticator code" : "Authenticator code (if enabled)",
-      hint: configuredTotp ? "Use the current code from your authenticator app." : "Leave empty if your account has no authenticator app."
+      label: configuredTotp ? "Current authenticator code" : "Authenticator code",
+      hint: configuredTotp ? "Use the current code from your authenticator app." : mfa ? "(required)" : "(if enabled)"
     });
-    $("signin-submit").textContent = totpStage === "password" ? "Verify password" : totpStage === "totp" ? "Verify code" : "Sign in";
+    const submitLabel = $("signin-submit").querySelector("span") || $("signin-submit");
+    submitLabel.textContent = totpStage === "password" ? "Verify password" : totpStage === "totp" ? "Verify code" : "Sign in";
     $("signin-requirement").hidden = configuredTotp || !mfa;
     $("signin-requirement-text").textContent = `${app()} requires a passkey or an authenticator code.`;
     $("signin-cancel").textContent = `Cancel and return to ${app()}`;
-    const key = `${next.pinned}:${next.session_ref}:${configuredPasskey}:${configuredTotp}`;
+    const key = `${next.pinned}:${next.session_ref}:${configuredPasskey}:${configuredTotp}:${offerPasskey}`;
     if (flowKey !== key) {
       void flow?.cancel(); passkeyAttempt += 1;
       $("signin-passkey-cancel").hidden = true;
@@ -211,6 +217,9 @@
     terminal("signin-authenticate", "signin-cancel");
     const moved = current === "authenticate" && changed;
     show("authenticate", `Sign in to ${app()}`);
+    if (offerPasskey && !$("signin-terminal").open) {
+      void flow.offer($("signin-username"), signInWithPasskey, !account && next.reason === "sign_in");
+    }
     // Same screen, another account ("Use another account", or a sign-out elsewhere): announce
     // it, and move focus to the heading only when the focused control went away.
     if (moved) {
@@ -332,7 +341,7 @@
     }
     $("signin-password").value = "";
     act($("signin-submit"), "signin-error", async () => {
-      await cancelPasskey();
+      if (!(await cancelPasskey())) return null;
       const next = await RiAuth.post(`${page.api}/password`, { username, password, otp });
       $("signin-otp").value = "";
       return next;
@@ -343,15 +352,16 @@
     if (field !== "signin-otp") $(field).removeAttribute("aria-describedby");
     if (field === "signin-otp") $(field).setAttribute("aria-describedby", "signin-otp-hint");
   });
-  $("signin-passkey").addEventListener("click", () => {
+  function signInWithPasskey(verify) {
     if (acting) return;
     const attempt = ++passkeyAttempt;
-    $("signin-passkey-cancel").hidden = false;
-    act($("signin-passkey"), "signin-error", async () => {
-      try { const next = await flow(); return attempt === passkeyAttempt ? next : null; }
+    $("signin-passkey-cancel").hidden = !!verify;
+    return act($("signin-passkey"), "signin-error", async () => {
+      try { const next = await (verify || flow)(); return attempt === passkeyAttempt ? next : null; }
       catch (error) { if (attempt !== passkeyAttempt) return null; throw error; }
     }, "Couldn't sign in with your passkey. Try again or use your password.");
-  });
+  }
+  $("signin-passkey").addEventListener("click", () => signInWithPasskey());
   async function cancelPasskey() {
     if (flow?.finishing) { showError("signin-error", "Finishing sign-in. Please wait."); return false; }
     passkeyAttempt += 1;
@@ -382,7 +392,11 @@
       announce("Select and copy the command with your keyboard.");
     }
   });
-  $("signin-terminal").addEventListener("toggle", () => { if ($("signin-terminal").open) load(); else schedule(); });
+  $("signin-terminal").addEventListener("toggle", () => {
+    if ($("signin-terminal").open) { if (current === "authenticate") void cancelPasskey(); load(); }
+    else schedule();
+  });
+  window.addEventListener("pagehide", () => { leaving = true; generation += 1; stop(); void flow?.cancel(); });
   document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") load(); else stop(); });
   window.addEventListener("focus", () => load());
   window.addEventListener("pageshow", (event) => { if (event.persisted) { leaving = false; refreshCapabilities().then(load); } });

@@ -2,6 +2,7 @@
 // and reads the JSON on its first stdout line. CARGO_TARGET_DIR is honoured, so a build in
 // a custom target directory is found without copying it.
 import { spawn } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
 import { createServer } from 'node:http';
 import { resolve } from 'node:path';
 import { createInterface } from 'node:readline';
@@ -15,6 +16,25 @@ if (!Number.isSafeInteger(fixtureStartupMs) || fixtureStartupMs < 1 || fixtureSt
 }
 
 const repository = fileURLToPath(new URL('../..', import.meta.url));
+
+// Direct fixture writes use the same optimistic concurrency contract as the UI.
+export async function writeHeaders(request, fixture) {
+  const headers = { authorization: `Bearer ${fixture.token}` };
+  const state = await request.get(`${fixture.issuer}/api/state/revision`, { headers, failOnStatusCode: true });
+  return { ...headers, 'if-match': `"${(await state.json()).revision}"`, 'idempotency-key': randomUUID() };
+}
+
+// These tests exercise the explicit button and its keyboard path. The simulated
+// authenticator would otherwise answer the automatic request before a click.
+export async function manualPasskeyPrompts(page) {
+  await page.addInitScript(() => {
+    if (!window.PublicKeyCredential) return;
+    Object.defineProperties(window.PublicKeyCredential, {
+      getClientCapabilities: { configurable: true, value: undefined },
+      isConditionalMediationAvailable: { configurable: true, value: undefined }
+    });
+  });
+}
 export const fixtureExecutable = resolve(repository, process.env.CARGO_TARGET_DIR || 'target', 'debug', 'examples',
   process.platform === 'win32' ? 'portal_fixture.exe' : 'portal_fixture');
 

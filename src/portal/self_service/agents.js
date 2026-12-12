@@ -499,12 +499,20 @@
   function showVerify(code) {
     verifying = true;
     $("verify-panel").hidden = false;
-    if (code === "mfa_required") {
+    // If the normal factor check already passed but this action requires MFA,
+    // put enrollment first. The server still decides whether to issue anything.
+    const enroll = code === "mfa_required" && snapshot?.factor_verified === true
+      && RiAuthCapabilities.usable("portal.user_applications");
+    $("verify-enroll").hidden = !enroll;
+    if (enroll) {
+      $("verify-hint").textContent = "Set up a passkey or authenticator app, then sign in with it and return to My agents to confirm your request.";
+    } else if (code === "mfa_required") {
       $("verify-hint").textContent = "Confirm with your passkey, or your password and authenticator code. Then choose your action again.";
     }
     $("verify-error").hidden = true;
     $("verify-panel").scrollIntoView({ block: "nearest", behavior: "smooth" });
-    ($("verify-passkey").hidden ? $("verify-password") : $("verify-passkey")).focus();
+    if (enroll) $("verify-enroll").querySelector("a").focus();
+    else ($("verify-passkey").hidden ? $("verify-password") : $("verify-passkey")).focus();
   }
   function clearVerifyInvalid() {
     for (const id of ["verify-password", "verify-otp"]) {

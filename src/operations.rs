@@ -136,7 +136,8 @@ impl Core {
                 "revision": tx.get::<u64>("meta", "revision")?.unwrap_or(0),
                 "issuer": self.config.issuer,
                 "storage": self.store.backend(),
-                "encrypted_at_rest": self.config.database_key_file.is_some(),
+                "encrypted_at_rest": self.store.encrypted_at_rest(),
+                "management_mfa_required": self.runtime.hardened,
                 "active_signing_key": keys.active.kid,
                 "users": users,
                 "enabled_administrators": administrators,
@@ -160,15 +161,27 @@ impl Core {
             self.config.storage_allocation_budget.as_ref(),
         ))
     }
+
+    fn backup_config(
+        &self,
+        tx: &crate::store::Tx<'_>,
+        token: &str,
+        key: &[u8; 32],
+    ) -> Result<Config> {
+        self.management(tx, token, "operations.backup", "operations/backup")?;
+        tx.require_distinct_backup_key(key)?;
+        let mut config = self.config.clone();
+        config.database_key_file = None;
+        Ok(config)
+    }
+
     pub fn backup(&self, token: &str, encryption_key: &str) -> Result<Value> {
         let key = decode_key(encryption_key)?;
         // Seal one maintenance page at a time. The manifest is sealed only after
         // the scan, so a truncated chunk list cannot authenticate as a full backup.
         // Callers receive one JSON document, bounded by MAX_BACKUP_BYTES.
         let (created_at, config, chunks, digests, record_count) = self.store.read(|tx| {
-            self.management(tx, token, "operations.backup", "operations/backup")?;
-            let mut config = self.config.clone();
-            config.database_key_file = None;
+            let config = self.backup_config(tx, token, &key)?;
             let created_at = now();
             let mut chunks = Vec::new();
             let mut digests = Vec::new();

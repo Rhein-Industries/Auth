@@ -1,3 +1,32 @@
+# Unreleased
+
+## Sign-in and navigation
+
+- The built-in pages now display **Auth by Rhein Industries** and use the
+  same light and dark colors as Chat. On phones, the administration menu
+  expands from the header. See [frontend themes](frontend-themes.md#appearance)
+  for details about updating a custom layout.
+- On a fresh sign-in, supported browsers can offer a matching saved passkey
+  immediately or suggest one when you focus **Username**. You can still
+  [choose a passkey or use your password](PORTAL.md). Signing out leaves
+  you on the sign-in screen without reopening the chooser.
+
+## Deployment and backups
+
+- The production systemd and Compose examples use
+  [`serve --hardened`](operations.md#tls-and-process-service). Before upgrading,
+  verify that each binary supports the flag, HTTPS and encrypted storage are
+  configured, and administrators can sign in with MFA. Check certificate
+  renewal before enabling the one-year HSTS policy on the issuer host.
+- With `--hardened`, [agent owners](agent.md#owner-self-service) need a
+  fresh MFA sign-in to issue or rotate a credential. They can still
+  review and revoke their agents while setting up a first factor.
+- Both backup formats now require a [backup key](disaster-recovery.md)
+  distinct from the active database key. Keep the original keys for existing
+  archives.
+
+---
+
 # riAuth v0.1.6 release notes
 
 riAuth 0.1.6 lets administrators choose who may issue agents for themselves.

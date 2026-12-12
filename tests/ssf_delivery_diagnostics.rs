@@ -207,6 +207,7 @@ fn ids(report: &Value) -> Vec<String> {
 fn assert_doctor(fixture: &Fixture) {
     let doctor = fixture.core.doctor(&fixture.admin).unwrap();
     assert_eq!(doctor["healthy"], true);
+    assert_eq!(doctor["management_mfa_required"], false);
     assert_eq!(
         names(&doctor),
         BTreeSet::from([
@@ -217,6 +218,7 @@ fn assert_doctor(fixture: &Fixture) {
             "encrypted_at_rest".into(),
             "healthy".into(),
             "issuer".into(),
+            "management_mfa_required".into(),
             "pending_logout_deliveries".into(),
             "revision".into(),
             "schema_version".into(),

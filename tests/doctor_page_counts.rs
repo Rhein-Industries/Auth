@@ -26,6 +26,7 @@ const DOCTOR_FIELDS: &[&str] = &[
     "encrypted_at_rest",
     "healthy",
     "issuer",
+    "management_mfa_required",
     "pending_logout_deliveries",
     "revision",
     "schema_version",
@@ -155,6 +156,7 @@ fn assert_schema(report: &Value, fixture: &common::Fixture, signing_key: &str) {
     assert!(report["revision"].as_u64().is_some());
     assert!(report["checked_at"].as_u64().unwrap() > 0);
     assert_eq!(report["issuer"], fixture.core.config.issuer);
+    assert_eq!(report["management_mfa_required"], false);
     assert_eq!(report["storage"], fixture.core.store.backend());
     assert_eq!(
         report["encrypted_at_rest"],

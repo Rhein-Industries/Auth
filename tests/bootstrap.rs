@@ -152,6 +152,7 @@ async fn browser_bootstrap_success_scanner_navigation_cookie_login_and_replay() 
             "/setup/",
             "/portal/assets/setup.js",
             "/portal/assets/auth.js",
+            "/portal/assets/appearance.js",
         ] {
             let r = f.http.get(format!("{}{path}", f.url)).send().await.unwrap();
             assert_eq!(r.status(), StatusCode::OK);

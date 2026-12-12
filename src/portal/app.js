@@ -9,6 +9,8 @@
     verificationMessage: null, verificationRequested: false, verificationNeedsRelogin: false };
   // Passkey flows keep cancelled options for WebKit's gesture rule; `retry` runs after re-authentication.
   const security = { flows: {}, retry: null, data: null, action: null, generation: 0, busy: false, passwordOpen: false };
+  // Never pull someone straight back into a chooser after signing out or changing factors.
+  let initialSignIn = true;
   // Names what a verification unlocks: the password too while it is local and blocked.
   function blocked() {
     const data = security.data;
@@ -49,6 +51,7 @@
     if ((name === "catalogue" && $("catalogue").hidden) || enteringPage) RiAuth.arm();
     const active = document.activeElement;
     const enteringAuth = name === "auth" && $("auth").hidden;
+    if (name !== "auth" && !$("auth").hidden) void security.flows.signIn.cancel();
     const workspace = !!state.data && ["catalogue", "security", "settings"].includes(name);
     document.body.classList.toggle("portal-entry", !workspace && name !== "security");
     document.body.classList.toggle("account-entry", !workspace && name === "security");
@@ -144,6 +147,7 @@
   window.addEventListener("pagehide", () => {
     // Secrets never survive a back/forward cache restoration.
     pageEpoch += 1; state.generation += 1; security.generation += 1;
+    void security.flows.signIn.cancel();
     closeCodes(false); void cancelChange(); clearEnrollment();
   });
   function api(path, method = "GET") {
@@ -169,7 +173,7 @@
     state.verificationMessage = null; state.verificationRequested = false; state.verificationNeedsRelogin = false;
     $("apps").replaceChildren(); $("account-name").textContent = ""; $("account-username").textContent = "";
     $("avatar").textContent = ""; $("avatar").removeAttribute("title"); $("account").removeAttribute("aria-label");
-    $("welcome").textContent = "Everything you need, one sign-in away."; $("access-count").textContent = "";
+    $("welcome").textContent = "Sign in to view your applications."; $("access-count").textContent = "";
     $("account").hidden = true; $("signed-out-label").hidden = false;
     $("admin-link").hidden = true;
     $("access-review-link").hidden = true;
@@ -224,11 +228,13 @@
       await RiAuthCapabilities.refresh();
       const passkeyLogin = RiAuthCapabilities.usable("identity.passkeys") && RiAuth.passkeysAvailable();
       $("passkey-login").hidden = $("auth-divider").hidden = !passkeyLogin;
+      $("login-username").autocomplete = passkeyLogin ? "username webauthn" : "username";
+      if (!passkeyLogin && !$("auth").hidden) void security.flows.signIn.cancel();
       const data = await api("");
       if (generation !== state.generation) return;
       const changedUser = state.data?.user.id !== data.user.id;
       if (factor.codes && factor.codes.userId !== data.user.id) closeCodes(false);
-      state.data = data;
+      state.data = data; initialSignIn = false;
       if (changedUser) {
         loadPreferences(); state.section = "all"; $("search").value = ""; resetFlows();
         state.verificationMessage = null; state.verificationRequested = false; state.verificationNeedsRelogin = false;
@@ -245,7 +251,7 @@
       $("avatar").title = `${data.user.display_name} (@${data.user.username})`;
       $("account").setAttribute("aria-label", `Signed in as ${data.user.display_name} (@${data.user.username})`);
       $("avatar").textContent = (data.user.display_name.trim().split(/\s+/).map((part) => Array.from(part)[0]).filter(Boolean).slice(0, 2).join("") || "U").toLocaleUpperCase();
-      $("welcome").textContent = `Welcome back, ${data.user.display_name}. Find your next starting point.`;
+      $("welcome").textContent = `Welcome back, ${data.user.display_name}.`;
       $("access-count").textContent = `${data.apps.length} ${data.apps.length === 1 ? "app" : "apps"} available`;
       renderVerificationNotice();
       // A password-only session cannot see applications that require MFA.
@@ -267,7 +273,10 @@
       const hadSession = !!state.data; clearIdentity();
       if (error.status === 401) {
         screen("auth"); connection("Not signed in");
-        $("auth-description").textContent = hadSession ? "Your session has ended. Sign in again to return to your applications." : "Sign in to open your applications.";
+        $("auth-description").textContent = hadSession ? "Your session has ended. Sign in again to return to your applications." : "";
+        if (initialSignIn && !$("auth").hidden && !$("passkey-login").hidden && !state.request) {
+          void security.flows.signIn.offer($("login-username"), signInWithPasskey);
+        }
       } else {
         screen("error"); connection("Connection interrupted");
         $("announcement").textContent = "We couldn’t check your access. Retry to load your applications.";
@@ -533,13 +542,25 @@
     $(id).removeAttribute("aria-invalid");
     if (id === "login-otp") $(id).setAttribute("aria-describedby", "login-otp-hint"); else $(id).removeAttribute("aria-describedby");
   });
-  $("passkey-login").addEventListener("click", () => RiAuth.inFlight($("passkey-login"), async () => {
-    const generation = state.generation;
-    clearAuthError();
-    $("passkey-login-cancel").hidden = false;
-    try { await security.flows.signIn(); if (generation === state.generation) await signedIn(); else await refresh(); }
-    catch (error) { if (generation === state.generation) showError("auth-error", describe(error, "Couldn't sign in with your passkey. Try again or use your password.")); }
-  }));
+  function signInWithPasskey(verify) {
+    return RiAuth.inFlight($("passkey-login"), async () => {
+      const generation = state.generation;
+      clearAuthError();
+      $("passkey-login-cancel").hidden = !!verify;
+      try { await (verify || security.flows.signIn)(); if (generation === state.generation) await signedIn(); else await refresh(); }
+      catch (error) {
+        if (generation === state.generation && error.name !== "AbortError") showError("auth-error", describe(error, "Couldn't sign in with your passkey. Try again or use your password."));
+      }
+    });
+  }
+  $("passkey-login").addEventListener("click", () => signInWithPasskey());
+  $("source-login")?.addEventListener("click", (event) => {
+    const button = event.target.closest("button");
+    if (!button || button.getAttribute("aria-disabled") === "true") return;
+    if (security.flows.signIn.finishing) { event.stopPropagation(); return; }
+    void security.flows.signIn.cancel();
+    $("passkey-login-cancel").hidden = true;
+  }, true);
   $("passkey-login-cancel").addEventListener("click", async () => {
     if (security.flows.signIn.finishing) { showError("auth-error", "Finishing sign-in. Please wait."); return; }
     state.generation += 1;

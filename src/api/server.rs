@@ -136,6 +136,7 @@ async fn serving_preflight(core: &Core) -> anyhow::Result<()> {
 pub async fn serve(core: Core) -> anyhow::Result<()> {
     serving_preflight(&core).await?;
     let config = core.config.clone();
+    let hardened = core.runtime.hardened;
     let authentication = config.process.role.duties().authentication;
     let _runtime = start_role(core.clone()).await?;
     let routes = if authentication {
@@ -143,14 +144,15 @@ pub async fn serve(core: Core) -> anyhow::Result<()> {
     } else {
         super::worker_router(core)
     };
-    serve_http(config, routes).await
+    serve_http(config, routes, hardened).await
 }
 
 pub(crate) async fn serve_bootstrap(setup: crate::bootstrap::Bootstrap) -> anyhow::Result<()> {
     let config = setup.config.clone();
+    let hardened = setup.runtime.hardened;
     let (signal, ready) = tokio::sync::oneshot::channel();
     let routes = crate::bootstrap::router_with_signal(setup, Some(signal));
-    let serving = serve_http(config, routes);
+    let serving = serve_http(config, routes, hardened);
     tokio::pin!(serving);
     tokio::select! {
         result = &mut serving => result,
@@ -190,11 +192,31 @@ impl Shutdown {
     }
 }
 
-async fn serve_http(config: crate::config::Config, routes: axum::Router) -> anyhow::Result<()> {
+/// Only the TLS terminator sets the host-wide policy. Apply it outside the
+/// route tree to cover setup, probes, errors and the live setup hand-off.
+fn transport_policy(routes: Router, hardened: bool, native_tls: bool) -> Router {
+    if !hardened || !native_tls {
+        return routes;
+    }
+    routes.layer(middleware::map_response(async |mut response: Response| {
+        response.headers_mut().insert(
+            axum::http::header::STRICT_TRANSPORT_SECURITY,
+            HeaderValue::from_static("max-age=31536000"),
+        );
+        response
+    }))
+}
+
+async fn serve_http(
+    config: crate::config::Config,
+    routes: Router,
+    hardened: bool,
+) -> anyhow::Result<()> {
+    let tls = tls_configuration(&config).await?;
+    let routes = transport_policy(routes, hardened, tls.is_some());
     let stopping = Shutdown::default();
     // Applied last, so every route, fallback and the bootstrap hand-off sees it.
     let routes = routes.layer(Extension(stopping.clone()));
-    let tls = tls_configuration(&config).await?;
     let listener = tokio::net::TcpListener::bind(config.listen).await?;
     tracing::info!(
         listen = %listener.local_addr()?,
@@ -402,5 +424,30 @@ async fn shutdown() {
     #[cfg(not(unix))]
     {
         let _ = tokio::signal::ctrl_c().await;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use axum::{body::Body, http::header::STRICT_TRANSPORT_SECURITY};
+    use tower::ServiceExt;
+
+    #[tokio::test]
+    async fn hardened_native_tls_sets_hsts_on_routes_and_fallbacks() {
+        let app = Router::new().route("/readyz", get(|| async { StatusCode::OK }));
+        for (hardened, native_tls) in [(true, true), (true, false), (false, true), (false, false)] {
+            let server = transport_policy(app.clone(), hardened, native_tls);
+            for path in ["/readyz", "/missing"] {
+                let request = Request::builder().uri(path).body(Body::empty()).unwrap();
+                let response = server.clone().oneshot(request).await.unwrap();
+                let header = response.headers().get(STRICT_TRANSPORT_SECURITY);
+                if hardened && native_tls {
+                    assert_eq!(header.unwrap(), "max-age=31536000");
+                } else {
+                    assert!(header.is_none());
+                }
+            }
+        }
     }
 }

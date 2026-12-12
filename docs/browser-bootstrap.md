@@ -51,6 +51,14 @@ Configure `database_key_file` and/or `postgres` before preparation to use the
 existing encrypted storage or PostgreSQL backend. The pending verifier uses
 that same backend and encryption configuration; there is no plaintext fallback.
 
+For a [hardened deployment](operations.md#tls-and-process-service), set the
+HTTPS and database encryption options before `prepare-setup`. Start with
+`riauth serve --hardened` and keep that flag on every restart. The same MFA
+requirement applies as soon as setup activates the management service.
+Prefer two passkeys on separate devices for the first administrator. With a
+password-backed administrator, enroll an authenticator while the service is
+still restricted to operators, then sign in again with MFA.
+
 ## Complete setup in the browser
 
 1. Open the setup URL, such as `http://localhost:9000/setup`. Opening, reloading,

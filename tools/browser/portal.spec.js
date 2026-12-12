@@ -15,7 +15,7 @@ test('terminal approval, cancellation, keyboard access, reflow and private-conte
   await page.goto(`${fixture.issuer}/apps`);
   const start = page.getByRole('button', {name:/sign in with your terminal/i});
   await expect(start).toBeVisible();
-  await expect(page.getByRole('heading', {name:'Sign in', exact:true})).toBeVisible();
+  await expect(page.getByRole('heading', {name:'Sign in to your account', exact:true})).toBeVisible();
   await expect(page).toHaveTitle('Sign in · riAuth');
   await expect(page.getByRole('complementary', {name:'Workspace navigation'})).toBeHidden();
   await expect(page.locator('#workspace-header')).toBeHidden();
@@ -171,7 +171,7 @@ test('terminal approval, cancellation, keyboard access, reflow and private-conte
   await expect(page.getByRole('button',{name:'Sign out'})).toBeEnabled();
   await page.keyboard.press('Enter');
   await expect(start).toBeVisible();
-  await expect(page.getByRole('heading', {name:'Sign in', exact:true})).toBeFocused();
+  await expect(page.getByRole('heading', {name:'Sign in to your account', exact:true})).toBeFocused();
   await expect(page.getByRole('complementary', {name:'Workspace navigation'})).toBeHidden();
   await expect(page.locator('#workspace-header')).toBeHidden();
   await expect(page).toHaveTitle('Sign in · riAuth');

@@ -6,11 +6,14 @@ services:
     user: "10001:10001"
     network_mode: host
     entrypoint: ["/usr/local/bin/riauth", "--config", "/config/riauth.toml"]
-    command: ["serve"]
+    command: ["serve", "--hardened"]
     read_only: true
+    cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
+    ulimits:
+      core: 0
     tmpfs:
-      - /tmp:rw,nosuid,nodev,size=64m
+      - /tmp:rw,nosuid,nodev,noexec,size=64m,uid=10001,gid=10001,mode=0700
     volumes:
       - type: bind
         source: ../deployment-private/small
@@ -35,7 +38,15 @@ services:
     profiles: ["tools"]
     image: ${RIAUTH_IMAGE:?Load and select a shipped Essentials or Platform image}
     user: "10001:10001"
+    network_mode: none
     entrypoint: ["/usr/local/bin/riauth", "--config", "/config/riauth.toml"]
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    ulimits:
+      core: 0
+    tmpfs:
+      - /tmp:rw,nosuid,nodev,noexec,size=64m,uid=10001,gid=10001,mode=0700
     volumes:
       - type: bind
         source: ../deployment-private/small

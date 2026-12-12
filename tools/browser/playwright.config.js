@@ -6,7 +6,11 @@ export default defineConfig({
   reporter: [['list'], ['html', { outputFolder: '../../target/browser-report', open: 'never' }]],
   use: { trace: 'retain-on-failure', screenshot: 'only-on-failure' },
   projects: [
-    { name: 'chromium', use: { ...devices['Desktop Chrome'], launchOptions: { args: ['--no-sandbox','--disable-dev-shm-usage'] } } },
+    { name: 'chromium', use: { ...devices['Desktop Chrome'], launchOptions: {
+      // Allow the same local Chromium binary as the Rust browser tests.
+      executablePath: process.env.RIAUTH_TEST_BROWSER || undefined,
+      args: ['--no-sandbox','--disable-dev-shm-usage']
+    } } },
     // Temporary workaround for Playwright 1.63 Firefox COOP navigation stalls (#42731).
     // Local portal navigation reproduced stalls that this preference avoided; attribution of
     // the first-navigation CI stall to the same cause remains inferred. Only this test browser

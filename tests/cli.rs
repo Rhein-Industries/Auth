@@ -626,6 +626,276 @@ fn binary_initializes_serves_and_manages_oidc_over_real_http() {
 }
 
 #[test]
+fn hardened_serve_checks_deployment_before_opening_storage() {
+    let dir = TempDir::new().unwrap();
+    let config = dir.path().join("riauth.toml");
+    let session = dir.path().join("session.json");
+    let mut settings = riauth::config::Config::default();
+    let rejected = |settings: &riauth::config::Config, reason: &str| {
+        settings.validate().unwrap(); // Still valid outside the hardened service profile.
+        std::fs::write(&config, toml::to_string(settings).unwrap()).unwrap();
+        let (code, error) = failure(invoke(
+            dir.path(),
+            &config,
+            &session,
+            &["serve", "--hardened"],
+            None,
+        ));
+        assert_eq!(code, 2);
+        assert_eq!(error["code"], "invalid_request");
+        assert!(
+            error["message"].as_str().unwrap().contains(reason),
+            "{error}"
+        );
+        assert!(!dir.path().join("data").exists());
+    };
+
+    rejected(&settings, "HTTPS issuer");
+    settings.issuer = "https://id.example.com".into();
+    rejected(&settings, "local TLS proxy");
+    settings.trusted_proxies = vec!["::1".parse().unwrap()];
+    rejected(&settings, "local TLS proxy");
+    settings.trusted_proxies = vec!["127.0.0.1".parse().unwrap()];
+    settings.listen = "0.0.0.0:9000".parse().unwrap();
+    rejected(&settings, "native TLS");
+    settings.listen = "127.0.0.1:9000".parse().unwrap();
+    rejected(&settings, "database_key_file");
+    settings.database_key_file = Some("database.key".into());
+    settings.postgres = Some(riauth::postgres_store::PostgresConfig {
+        connection_file: "postgres-connection".into(),
+        ca_file: None,
+        local_unencrypted: true,
+        pool_size: 1,
+    });
+    rejected(&settings, "PostgreSQL TLS");
+}
+
+fn encrypted_instance(dir: &Path) -> (riauth::core::Core, PathBuf, String) {
+    use riauth::{config::Config, core::Core, crypto, model::NewUser};
+
+    let config = dir.join("riauth.toml");
+    let key = dir.join("database.key");
+    riauth::config::write_private(&key, crypto::random_token("").as_bytes(), false).unwrap();
+    let addr = TcpListener::bind("127.0.0.1:0")
+        .unwrap()
+        .local_addr()
+        .unwrap();
+    let settings = Config {
+        issuer: format!("https://{addr}"),
+        listen: addr,
+        trusted_proxies: vec![addr.ip()],
+        database_key_file: Some(key),
+        data_dir: dir.join("data"),
+        ..Config::default()
+    };
+    riauth::config::write_private(
+        &config,
+        toml::to_string(&settings).unwrap().as_bytes(),
+        false,
+    )
+    .unwrap();
+    let password = crypto::random_token("");
+    let admin = NewUser {
+        username: "admin".into(),
+        password: password.clone(),
+        display_name: "Admin".into(),
+        email: None,
+        admin: true,
+    };
+    (Core::initialize(settings, admin).unwrap(), config, password)
+}
+
+#[test]
+fn hardened_serve_requires_mfa_for_management_and_allows_enrollment() {
+    use riauth::crypto;
+    use serde_json::json;
+
+    let dir = TempDir::new().unwrap();
+    let (core, config, password) = encrypted_instance(dir.path());
+    let addr = core.config.listen;
+    drop(core);
+    let _server = start_server(&config, addr, &["--hardened"]);
+    // Exercise the local hop between the TLS terminator and the service.
+    let http = reqwest::blocking::Client::builder()
+        .no_proxy()
+        .build()
+        .unwrap();
+    let base = format!("http://{addr}/api");
+    let login = |otp: Option<String>| {
+        let response: Value = http
+            .post(format!("{base}/login"))
+            .json(&json!({"username":"admin","password":password,"otp":otp}))
+            .send()
+            .unwrap()
+            .error_for_status()
+            .unwrap()
+            .json()
+            .unwrap();
+        response["session_token"].as_str().unwrap().to_owned()
+    };
+    let management = |token: &str, path: &str| {
+        http.get(format!("{base}/{path}"))
+            .bearer_auth(token)
+            .send()
+            .unwrap()
+    };
+    let initial = login(None);
+    for path in ["operations/doctor", "agents"] {
+        let response = management(&initial, path);
+        assert_eq!(response.status(), reqwest::StatusCode::FORBIDDEN);
+        assert_eq!(response.json::<Value>().unwrap()["error"], "mfa_required");
+    }
+    // A password-only owner can prepare a proposal, but neither approval
+    // nor rotation can issue a credential before the owner signs in with MFA.
+    let post = |token: &str, path: &str, body: Value| {
+        http.post(format!("{base}/me/{path}"))
+            .bearer_auth(token)
+            .json(&body)
+            .send()
+            .unwrap()
+    };
+    let proposal: Value = post(
+        &initial,
+        "agents",
+        json!({"id":"profile-helper", "ttl":3600,
+               "permissions":[{"action":"profile.read","resource":"self"}]}),
+    )
+    .error_for_status()
+    .unwrap()
+    .json()
+    .unwrap();
+    let approval = format!(
+        "agents/proposals/{}/approve",
+        proposal["proposal_id"].as_str().unwrap()
+    );
+    let approve = |token: &str| post(token, &approval, json!({"digest": proposal["digest"]}));
+    let rotate = |token: &str| post(token, "agents/profile-helper/rotate", json!({"ttl":3600}));
+    for response in [approve(&initial), rotate(&initial)] {
+        assert_eq!(response.status(), reqwest::StatusCode::FORBIDDEN);
+        let body = response.json::<Value>().unwrap();
+        assert_eq!(body["error"], "mfa_required");
+        assert!(body.get("credential").is_none());
+    }
+    let enrollment: Value = http
+        .post(format!("{base}/mfa/enroll"))
+        .bearer_auth(&initial)
+        .send()
+        .unwrap()
+        .error_for_status()
+        .unwrap()
+        .json()
+        .unwrap();
+    let totp = crypto::totp(enrollment["secret"].as_str().unwrap(), "admin").unwrap();
+    let enrolled_at = crypto::now();
+    http.post(format!("{base}/mfa/confirm"))
+        .bearer_auth(&initial)
+        .json(&json!({"code":totp.generate(enrolled_at).to_string()}))
+        .send()
+        .unwrap()
+        .error_for_status()
+        .unwrap();
+    // Use the adjacent accepted time step without waiting for the clock to roll over.
+    let verified = login(Some(totp.generate(enrolled_at + 30).to_string()));
+    let doctor = management(&verified, "operations/doctor")
+        .error_for_status()
+        .unwrap()
+        .json::<Value>()
+        .unwrap();
+    assert_eq!(doctor["management_mfa_required"], true);
+    assert_eq!(doctor["encrypted_at_rest"], true);
+    assert_eq!(
+        management(&verified, "agents").status(),
+        reqwest::StatusCode::OK
+    );
+    for response in [approve(&verified), rotate(&verified)] {
+        assert_eq!(response.status(), reqwest::StatusCode::OK);
+        assert!(response.json::<Value>().unwrap()["credential"]["token"].is_string());
+    }
+}
+
+#[test]
+fn hardened_serve_requires_mfa_for_delegates_and_preserves_agent_permissions() {
+    use riauth::{
+        agent::{NewAgent, Permission},
+        delegation::{GrantInput, HumanRole},
+        model::NewUser,
+    };
+
+    let dir = TempDir::new().unwrap();
+    let (core, config, password) = encrypted_instance(dir.path());
+    let addr = core.config.listen;
+    let admin = core.login("admin".into(), password, None).unwrap();
+    let admin = admin["session_token"].as_str().unwrap();
+    assert_eq!(
+        core.doctor(admin).unwrap()["management_mfa_required"],
+        false
+    );
+    let password = riauth::crypto::random_token("");
+    core.create_user(
+        admin,
+        NewUser {
+            username: "auditor".into(),
+            password: password.clone(),
+            display_name: "Auditor".into(),
+            email: None,
+            admin: false,
+        },
+    )
+    .unwrap();
+    core.set_human_grants(
+        admin,
+        "auditor",
+        vec![GrantInput {
+            role: HumanRole::Auditor,
+            scope: "audit/events".into(),
+        }],
+    )
+    .unwrap();
+    let auditor = core.login("auditor".into(), password, None).unwrap();
+    let auditor = auditor["session_token"].as_str().unwrap();
+    core.audit_events(auditor, 1).unwrap();
+    let monitor = core
+        .create_agent(
+            admin,
+            NewAgent {
+                id: "health-monitor".into(),
+                parent: None,
+                ttl: 3600,
+                permissions: vec![Permission {
+                    action: "operations.read".into(),
+                    resource: "operations/health".into(),
+                }],
+            },
+        )
+        .unwrap();
+    let monitor = monitor["credential"]["token"].as_str().unwrap();
+    drop(core);
+
+    let _server = start_server(&config, addr, &["--hardened"]);
+    let http = reqwest::blocking::Client::builder()
+        .no_proxy()
+        .build()
+        .unwrap();
+    let get = |token: &str, path: &str| {
+        http.get(format!("http://{addr}/api/{path}"))
+            .bearer_auth(token)
+            .send()
+            .unwrap()
+    };
+    let audit = get(auditor, "audit");
+    assert_eq!(audit.status(), reqwest::StatusCode::FORBIDDEN);
+    assert_eq!(audit.json::<Value>().unwrap()["error"], "mfa_required");
+    assert_eq!(
+        get(monitor, "operations/doctor").status(),
+        reqwest::StatusCode::OK
+    );
+    assert_eq!(
+        get(monitor, "audit").status(),
+        reqwest::StatusCode::FORBIDDEN
+    );
+}
+
+#[test]
 fn cli_help_and_http_rejection_are_actionable() {
     let dir = TempDir::new().unwrap();
     let config = PathBuf::from("missing.toml");
@@ -938,11 +1208,24 @@ fn serve_with_admin_configured(
         Some("cli-integration-password\n"),
     ));
     configure(&config);
+    let server = start_server(&config, addr, &[]);
+    success(invoke(
+        dir,
+        &config,
+        &session,
+        &["login", "admin", "--password-stdin"],
+        Some("cli-integration-password\n"),
+    ));
+    (config, session, server)
+}
+
+fn start_server(config: &Path, addr: std::net::SocketAddr, args: &[&str]) -> Server {
     let mut server = Server(
         Command::new(env!("CARGO_BIN_EXE_riauth"))
             .arg("--config")
-            .arg(&config)
+            .arg(config)
             .arg("serve")
+            .args(args)
             .env_remove("RIAUTH_SERVER")
             .stdout(Stdio::null())
             .stderr(Stdio::null())
@@ -962,14 +1245,7 @@ fn serve_with_admin_configured(
         }
         thread::sleep(Duration::from_millis(30));
     }
-    success(invoke(
-        dir,
-        &config,
-        &session,
-        &["login", "admin", "--password-stdin"],
-        Some("cli-integration-password\n"),
-    ));
-    (config, session, server)
+    server
 }
 
 fn failure(output: Output) -> (i32, Value) {

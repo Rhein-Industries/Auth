@@ -30,6 +30,8 @@ type ListenerStates<T> = Mutex<BTreeMap<String, Vec<(T, Weak<AtomicBool>)>>>;
 pub(crate) struct RuntimeStatus {
     extension_admission: Option<crate::config::ExtensionAdmission>,
     pub(crate) frontend: std::sync::Arc<crate::portal::theme::Theme>,
+    /// The service profile persists across browser setup and is never read from a backup.
+    pub(crate) hardened: bool,
     #[cfg(feature = "platform")]
     ldap: ListenerStates<crate::ldap_server::Listener>,
     #[cfg(feature = "platform")]

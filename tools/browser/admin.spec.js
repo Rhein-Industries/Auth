@@ -1,5 +1,6 @@
 import { test, expect } from '@playwright/test';
-import { fixtureStartupMs, startFixture } from './fixture.js';
+import AxeBuilder from '@axe-core/playwright';
+import { fixtureStartupMs, startFixture, writeHeaders } from './fixture.js';
 let stopFixture, fixture;
 test.beforeAll(async () => {
   test.setTimeout(fixtureStartupMs + 5000);
@@ -57,7 +58,47 @@ const secretGone = async (page, secret) => {
   await expect(page.locator('#secret-value')).toHaveValue('');
 };
 
+test('My agents links an owner who needs MFA to enrollment without issuing a credential', async ({ page }) => {
+  await portalSignIn(page, fixture.admin);
+  await page.route('**/api/portal/agents/proposals/*/approve', (route) => route.fulfill({
+    status: 403, json: { error: 'mfa_required' }
+  }));
+  await page.goto(`${fixture.issuer}/account/agents`);
+  await page.getByLabel('Agent name').fill('profile-helper');
+  await page.getByLabel('See your name and email').check();
+  await page.getByRole('button', { name: 'Review permissions' }).click();
+  await page.getByRole('button', { name: 'Approve and issue' }).click();
+  await expect(page.locator('#verify-panel')).toBeVisible();
+  await expect(page.locator('#credential-panel')).toBeHidden();
+  const enroll = page.getByRole('link', { name: 'Set up a passkey or authenticator app' });
+  await expect(enroll).toBeFocused();
+  await enroll.press('Enter');
+  await expect(page).toHaveURL(`${fixture.issuer}/apps/security`);
+  await expect(page.locator('#security-page')).toBeVisible();
+});
+
+test('a management MFA requirement links the operator to their sign-in settings', async ({ page }) => {
+  await portalSignIn(page, fixture.admin);
+  await page.route('**/api/admin/session', (route) => route.fulfill({
+    status: 403, json: { error: 'mfa_required' }
+  }));
+  await page.locator('#admin-link').click();
+  await expect(page.locator('#view')).toBeHidden();
+  await expect(page.locator('#gate-title')).toHaveText('Administration requires MFA');
+  await expect(page.locator('#gate-title')).toBeFocused();
+  await expect(page.locator('#gate-link')).toHaveText('Sign-in and security');
+  await page.locator('#gate-link').click();
+  await expect(page).toHaveURL(`${fixture.issuer}/apps/security`);
+  await expect(page.locator('#security-page')).toBeVisible();
+  if (await page.evaluate(() => isSecureContext && !!window.PublicKeyCredential && !!navigator.credentials?.get)) {
+    await expect(page.getByRole('button', { name: 'Add a passkey' })).toBeEnabled();
+  } else {
+    await expect(page.locator('#passkey-unavailable')).toBeVisible();
+  }
+});
+
 test('a service is set up step by step with the API scopes it was given', async ({ page }) => {
+  await page.emulateMedia({ colorScheme: 'dark' });
   await portalSignIn(page, fixture.admin);
   await openWizard(page);
   await page.getByLabel('Name', { exact: true }).fill('Billing sync');
@@ -75,6 +116,10 @@ test('a service is set up step by step with the API scopes it was given', async 
   const review = page.locator('.review-facts');
   await expect(review).toContainText('billing.read');
   await expect(page.locator('#view')).not.toContainText('setup.pending');
+  // The skip link is only visible when focused, and findings appear on review.
+  await page.locator('.skip-link').focus();
+  const { violations } = await new AxeBuilder({ page }).withRules(['color-contrast']).analyze();
+  expect(violations.flatMap((rule) => rule.nodes.map((node) => node.target))).toEqual([]);
   await page.getByRole('button', { name: 'Create application' }).click();
   await expect(page.getByRole('heading', { level: 1, name: 'Connect Billing sync' })).toBeVisible();
   const client = await storedClient(page, 'billing-sync');
@@ -105,7 +150,7 @@ test('the one-time secret is dropped when the session ends or the account change
 
   // Another administrator: the new session never renders the previous one's secret.
   const ops = { username: 'ops', password: 'another fixture administrator 2026' };
-  const created = await page.request.post(`${fixture.issuer}/api/users`, { headers: bearer(), data: { ...ops, admin: true } });
+  const created = await page.request.post(`${fixture.issuer}/api/users`, { headers: await writeHeaders(page.request, fixture), data: { ...ops, admin: true } });
   expect(created.ok()).toBe(true);
   await portalSignOut(other);
   await portalSignIn(other, fixture.admin);
@@ -189,7 +234,7 @@ test('focus erases a one-time secret before the session check answers', async ({
   // An idle tab returns after another administrator signed in from a second tab.
   secret = await createWebApp(page, 'Idle one', 'https://idle-one.example.com/callback');
   const idle = { username: 'idle-admin', password: 'idle tab fixture administrator 2026' };
-  const created = await page.request.post(`${fixture.issuer}/api/users`, { headers: bearer(), data: { ...idle, admin: true } });
+  const created = await page.request.post(`${fixture.issuer}/api/users`, { headers: await writeHeaders(page.request, fixture), data: { ...idle, admin: true } });
   expect(created.ok()).toBe(true);
   const other = await context.newPage();
   await portalSignOut(other);

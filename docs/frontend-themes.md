@@ -74,9 +74,8 @@ client-policy-review.js client-status-review.js client-endpoint-review.js
 ```
 
 Copy these from `src/portal/`, except `security.css`/`security.js` and
-`agents.css`/`agents.js` from `src/portal/self_service/` and `riauth-mark.svg` from `assets/`. Asset routes
-retain their existing edition/feature availability; pending setup serves its
-existing four baseline assets (`setup.js`, `auth.js`, `app.css`, the mark).
+`agents.css`/`agents.js` from `src/portal/self_service/` and `riauth-mark.svg` from `assets/`.
+Pending setup serves `setup.js`, `auth.js`, `appearance.js`, `app.css` and the mark.
 
 Additional theme files go under `theme-assets/`, with up to three nested
 directories within it. For example, `theme-assets/images/logo.svg` is served at
@@ -158,7 +157,7 @@ same filename. Restart after deployment and verify sign-in, cancellation, consen
 account security, administration and setup flows that your changed pages use.
 The supplied theme and router tests are not a real-browser execution claim.
 
-## Appearance in 0.1.3
+## Appearance
 
 Embedded portal pages load `appearance.js` before the first stylesheet. It
 sets `data-theme="light"` or `data-theme="dark"` on the root element from the saved
@@ -168,6 +167,28 @@ styles can target these attributes and override `--canvas`, `--surface`, `--ink`
 tag and the external `__BASE__portal/assets/appearance.js` script before the
 stylesheet when replacing pages. Copy the workspace template from the same
 source revision as the deployed `app.js` so its controls and page sections match.
+
+The default theme shares the Rhein palette with Chat. It uses paper and graphite
+surfaces, river blue for the primary action and focus, and 8 px corners with
+6 px corners on inset controls. The **Auth by Rhein Industries** name is HTML
+text alongside the ring mark. On wide screens the workspace places account
+actions in a rail. On small screens they appear in the header.
+
+Keep `autocomplete="username webauthn"` on the editable username fields in
+`apps.html`, `signin.html` and `device.html`. The shared sign-in helper asks
+for an immediate chooser only when the browser advertises `immediateGet`.
+It can also offer conditional autofill. Device links support autofill and
+explicit passkey sign-in without opening the chooser automatically.
+Keep the explicit passkey button available for other browsers and security keys.
+Enrollment, confirmation for a specific account and consent remain explicit.
+
+The default sign-in forms keep the password input and its **Show password**
+button in the same field. If you customize the markup, keep the button's
+`aria-controls` matched to the input ID and use `type="button"`. The helper
+in `auth.js` reveals the same input so password managers can keep tracking it.
+The authenticator field also uses a single input for autofill and paste. At
+larger text sizes the recovery action wraps below it to leave room for all
+eight digits.
 
 Workspace Settings and Sign-in and security now use full page sections in
 `apps.html`. Themes that replace this template must retain `settings-page`,

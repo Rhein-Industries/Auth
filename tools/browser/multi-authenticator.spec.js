@@ -21,7 +21,7 @@
 // whose page has no WebAuthn is skipped. Mail stays off. Hardware authenticators,
 // synced passkeys, phone hybrid, real mobile devices, and external email stay open.
 import { test, expect } from '@playwright/test';
-import { fixtureStartupMs, startFixture } from './fixture.js';
+import { fixtureStartupMs, manualPasskeyPrompts, startFixture } from './fixture.js';
 import { hotp, step, wrongCode } from './totp.js';
 
 const VIEWPORT = { width: 390, height: 844 };
@@ -336,6 +336,7 @@ test('removing one of two passkeys leaves the other and the authenticator app', 
   // The shim has to be installed before the page that calls WebAuthn exists.
   await context.credentials.install();
   const page = await context.newPage();
+  await manualPasskeyPrompts(page);
   const user = fixture.users.passkey;
   await page.goto(`${fixture.issuer}/apps`);
   test.skip(!(await page.evaluate(() => 'PublicKeyCredential' in window && isSecureContext)),
@@ -346,6 +347,7 @@ test('removing one of two passkeys leaves the other and the authenticator app', 
     await arm(other, problems);
     await other.credentials.install();
     const otherPage = await other.newPage();
+    await manualPasskeyPrompts(otherPage);
     await keyboardSignIn(page, browserName, user);
     await expectSignedIn(page, browserName, { mfa: false, notice: SETUP_NOTICE });
     await otherPage.goto(`${fixture.issuer}/apps`);

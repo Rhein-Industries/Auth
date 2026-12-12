@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#f7f8fc">
+  <meta name="theme-color" content="#fbfbfa">
   <meta name="riauth-base" content="__BASE__">
   <title>Sign in · riAuth</title>
   <script src="__BASE__portal/assets/appearance.js"></script>
@@ -23,6 +23,7 @@
   <symbol id="i-chevron" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></symbol>
   <symbol id="i-list" viewBox="0 0 24 24"><path d="M9 5h12M9 12h12M9 19h12M3 5h.1M3 12h.1M3 19h.1"/></symbol>
   <symbol id="i-shield" viewBox="0 0 24 24"><path d="m12 3 8 3v6c0 5-8 9-8 9s-8-4-8-9V6Z"/><path d="m8.5 12 2.3 2.3 4.7-4.6"/></symbol>
+  <symbol id="i-admin" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="3"/><path d="M3 9h18M10 9v12M6.5 6h.1M10 6h.1"/></symbol>
   <symbol id="i-lock" viewBox="0 0 24 24"><rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3M12 14v3"/></symbol>
   <symbol id="i-logout" viewBox="0 0 24 24"><path d="M10 4H5v16h5M10 12h11m-4-4 4 4-4 4"/></symbol>
   <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M20 10a8 8 0 0 0-14-4L3 9m0-6v6h6M4 14a8 8 0 0 0 14 4l3-3m0 6v-6h-6"/></symbol>
@@ -40,10 +41,9 @@
   <symbol id="i-settings" viewBox="0 0 24 24"><path d="M4 7h7m4 0h5M4 17h3m4 0h9"/><circle cx="13" cy="7" r="2"/><circle cx="9" cy="17" r="2"/></symbol>
 </defs></svg>
 <div class="shell">
-  <aside class="sidebar" id="workspace-navigation" aria-label="Workspace navigation" hidden>
-    <a class="brand" href="__BASE__apps" aria-label="riAuth home"><img class="brand-mark" src="__BASE__portal/assets/riauth-mark.svg" alt="" aria-hidden="true"><span>ri<span class="brand-light">Auth</span><small>YOUR ACCESS, SIMPLIFIED</small></span></a>
-    <div class="workspace-label"><span class="workspace-icon">W</span><div>My workspace<small>Application portal</small></div><svg class="icon"><use href="#i-lock"/></svg></div>
-    <p class="nav-label">WORKSPACE</p>
+  <aside class="sidebar app-sidebar" id="workspace-navigation" aria-label="Workspace navigation" hidden>
+    <a class="brand" href="__BASE__apps" aria-label="Auth by Rhein Industries home"><span class="brand-tile"><img class="brand-mark" src="__BASE__portal/assets/riauth-mark.svg" alt="" aria-hidden="true"></span><span class="brand-wordmark">Auth <small>by Rhein Industries</small></span></a>
+    <p class="nav-label">Workspace</p>
     <nav>
       <button class="nav-item active" id="nav-all" aria-current="page"><svg class="icon"><use href="#i-app"/></svg><span>All applications</span><span class="nav-count" id="all-count">—</span></button>
       <button class="nav-item" id="nav-favorites"><svg class="icon"><use href="#i-star"/></svg><span>Favorites</span><span class="nav-count" id="favorite-count">—</span></button>
@@ -51,8 +51,14 @@
       <a class="nav-item" id="access-review-link" href="__BASE__access/review" hidden><svg class="icon"><use href="#i-shield"/></svg><span>Access reviews</span></a>
     </nav>
     <div class="sidebar-bottom">
-      <div class="access-note"><span class="note-icon"><svg class="icon"><use href="#i-shield"/></svg></span><h2>One place. Your apps.</h2><p>Your applications follow your access, so everything you need stays together.</p></div>
-      <div class="account" id="account" role="group" hidden><span class="avatar" id="avatar"> </span><div class="account-text"><strong id="account-name"></strong><span id="account-username"></span></div><a id="admin-link" class="icon-button" href="__BASE__admin" aria-label="Administration" title="Administration" hidden><svg class="icon"><use href="#i-shield"/></svg></a><a class="icon-button" href="__BASE__account/security" aria-label="Sessions and consent" title="Sessions and consent"><svg class="icon"><use href="#i-shield"/></svg></a><a class="icon-button" id="account-security" href="__BASE__apps/security" data-workspace-page="security" aria-label="Sign-in and security" title="Sign-in and security"><svg class="icon"><use href="#i-key"/></svg></a><button class="icon-button" id="sign-out" aria-label="Sign out" title="Sign out"><svg class="icon"><use href="#i-logout"/></svg></button></div>
+      <div class="account" id="account" role="group" hidden><span class="avatar" id="avatar"> </span><div class="account-text"><strong id="account-name"></strong><span id="account-username"></span></div>
+        <div class="account-actions">
+          <a id="admin-link" class="icon-button" href="__BASE__admin" aria-label="Administration" title="Administration" hidden><svg class="icon"><use href="#i-admin"/></svg></a>
+          <a class="icon-button" href="__BASE__account/security" aria-label="Sessions and consent" title="Sessions and consent"><svg class="icon"><use href="#i-shield"/></svg></a>
+          <a class="icon-button" id="account-security" href="__BASE__apps/security" data-workspace-page="security" aria-label="Sign-in and security" title="Sign-in and security"><svg class="icon"><use href="#i-key"/></svg></a>
+          <button class="icon-button" id="sign-out" aria-label="Sign out" title="Sign out"><svg class="icon"><use href="#i-logout"/></svg></button>
+        </div>
+      </div>
       <div class="signed-out-label" id="signed-out-label"><svg class="icon"><use href="#i-lock"/></svg> Your personal workspace</div>
     </div>
   </aside>
@@ -60,30 +66,54 @@
     <header class="topbar" id="workspace-header" hidden><div class="breadcrumb"><span>Workspace</span><svg class="icon"><use href="#i-chevron"/></svg><strong id="breadcrumb-current">Applications</strong></div><div class="topbar-actions"><span class="connection" id="connection"><span class="status-dot"></span><span id="connection-label">Connecting</span></span><button class="icon-button" id="refresh" aria-label="Refresh applications" title="Refresh applications"><svg class="icon"><use href="#i-refresh"/></svg></button></div></header>
     <main id="main" tabindex="-1">
       <div id="catalogue" hidden>
-        <section class="page-heading"><div><p class="eyebrow">YOUR WORKSPACE, CONNECTED</p><h1 id="page-title" tabindex="-1">Your applications<span class="heading-dot">.</span></h1><p class="page-description" id="welcome">Everything you need, one sign-in away.</p></div><div class="access-pill"><svg class="icon"><use href="#i-shield"/></svg><span id="access-count"></span></div></section>
+        <section class="page-heading"><div><h1 id="page-title" tabindex="-1">Your applications<span class="heading-dot">.</span></h1><p class="page-description" id="welcome">Sign in to view your applications.</p></div><div class="access-pill"><svg class="icon"><use href="#i-shield"/></svg><span id="access-count"></span></div></section>
         <p id="verification-notice" class="notice" role="status" hidden><span id="verification-notice-text"></span> <button class="text-button" id="verification-action" data-capability="identity.email_verification" type="button">Send verification email</button><button class="text-button" id="verification-relogin" type="button" hidden>Sign in again</button></p>
         <p id="mfa-notice" class="notice" role="status" hidden><span id="mfa-notice-text"></span> <button class="text-button" id="mfa-action" type="button"></button></p>
         <div class="toolbar"><div class="search-field"><svg class="icon"><use href="#i-search"/></svg><label class="sr-only" for="search">Search applications</label><input type="search" id="search" placeholder="Search your applications…" autocomplete="off" maxlength="200"><kbd id="search-shortcut">/</kbd><button class="icon-button" id="clear-search" aria-label="Clear search" hidden><svg class="icon"><use href="#i-close"/></svg></button></div><div class="toolbar-options"><label class="sr-only" for="category">Filter by category</label><select id="category"><option value="">All categories</option></select><div class="view-switch" role="group" aria-label="Application view"><button class="icon-button selected" id="view-grid" aria-label="Grid view" aria-pressed="true" title="Grid view"><svg class="icon"><use href="#i-app"/></svg></button><button class="icon-button" id="view-list" aria-label="List view" aria-pressed="false" title="List view"><svg class="icon"><use href="#i-list"/></svg></button></div></div></div>
         <div class="results-heading"><h2 id="collection-title">All applications <span id="result-count"></span></h2><span id="sort-label">A–Z</span></div>
         <div class="app-grid" id="apps"></div>
         <section class="empty-state" id="empty" hidden><span class="empty-icon"><svg class="icon" id="empty-svg"><use href="#i-search"/></svg></span><h2 id="empty-title"></h2><p id="empty-description"></p><button class="button secondary" id="reset-filters" hidden>Clear filters</button></section>
-        <footer class="catalogue-footer"><svg class="icon"><use href="#i-shield"/></svg><span>Showing applications available to your account.</span><span class="footer-detail">Access stays up to date</span></footer>
+        <footer class="catalogue-footer"><svg class="icon"><use href="#i-shield"/></svg><span>Showing applications available to your account.</span></footer>
       </div>
-      <section class="loading-state" id="loading" aria-label="Checking your sign-in" aria-busy="true"><img class="brand-mark" src="__BASE__portal/assets/riauth-mark.svg" alt="riAuth"><p><span class="spinner" aria-hidden="true"></span> Checking your sign-in…</p></section>
-      <section class="auth-layout" id="auth" aria-labelledby="auth-title" hidden><div class="auth-panel"><div class="signin-brand"><img class="brand-mark" src="__BASE__portal/assets/riauth-mark.svg" alt="" aria-hidden="true"><p class="eyebrow">RIAUTH</p></div><h1 id="auth-title" tabindex="-1">Sign in</h1><p class="auth-description" id="auth-description">Sign in to open your applications.</p>
-        <p id="auth-error" class="form-error" role="alert" tabindex="-1" hidden></p>
-        <button class="button primary" id="passkey-login" data-capability="identity.passkeys" type="button" hidden>Sign in with a passkey</button>
-        <button class="text-button" id="passkey-login-cancel" type="button" hidden>Cancel passkey sign-in</button>
-        <p class="divider" id="auth-divider" hidden><span>or</span></p>
-        <form id="password-form" novalidate>
-          <div class="field"><label for="login-username">Username</label><input id="login-username" name="username" autocomplete="username" autocapitalize="none" spellcheck="false" maxlength="64" required></div>
-          <div class="field"><label for="login-password">Password</label><input id="login-password" name="password" type="password" autocomplete="current-password" maxlength="1024" required></div>
-          <div class="field"><label for="login-otp">Authenticator code (if enabled)</label><input id="login-otp" class="otp-input" data-otp name="otp" autocomplete="one-time-code" inputmode="numeric" autocapitalize="none" spellcheck="false" maxlength="8" pattern="[0-9]{6}([0-9]{2})?" placeholder="000000" aria-describedby="login-otp-hint"><p class="field-hint" id="login-otp-hint">Leave empty if your account has no authenticator app.</p><button id="login-otp-mode" class="text-button otp-switch" type="button" aria-controls="login-otp">Use a recovery code</button></div>
-          <button class="button primary" id="password-login" type="submit">Sign in</button>
-        </form>
-        <p class="auth-links"><a class="text-button" id="forgot-password" data-capability="identity.email_password_reset" href="__BASE__account/reset">Forgot your password?</a></p>
-        <div class="source-login" id="source-login" hidden></div>
-        <button class="button secondary" id="start-login" data-capability="portal.terminal_sign_in" type="button">Sign in with your terminal <svg class="icon"><use href="#i-arrow"/></svg></button><div id="login-request" hidden><div class="code-heading"><span>Your sign-in code</span><span id="code-time"></span></div><div class="user-code" id="user-code"></div><p class="terminal-help">Sign in with <code>riauth login</code> on this server, then run:</p><div class="command-box"><code id="login-command"></code><button class="icon-button" id="copy-command" aria-label="Copy sign-in command" title="Copy command"><svg class="icon"><use href="#i-copy"/></svg></button></div><p class="waiting"><span class="status-dot"></span>Waiting for your approval…</p><button class="text-button" id="cancel-login">Cancel sign-in</button></div></div></section>
+      <section class="loading-state" id="loading" aria-label="Checking your sign-in" aria-busy="true"><div class="signin-brand"><img class="brand-mark" src="__BASE__portal/assets/riauth-mark.svg" alt="" aria-hidden="true"><span class="brand-wordmark">Auth <small>by Rhein Industries</small></span></div><p><span class="spinner" aria-hidden="true"></span> Checking your sign-in…</p></section>
+      <section class="auth-layout signin-flow" id="auth" aria-labelledby="auth-title" hidden>
+        <div class="signin-brand"><img class="brand-mark" src="__BASE__portal/assets/riauth-mark.svg" alt="" aria-hidden="true"><span class="brand-wordmark">Auth <small>by Rhein Industries</small></span></div>
+        <div class="auth-panel signin-card">
+          <header class="signin-intro">
+            <h1 id="auth-title" tabindex="-1">Sign in to your account</h1>
+            <p class="auth-description" id="auth-description"></p>
+          </header>
+          <p id="auth-error" class="form-error" role="alert" tabindex="-1" hidden></p>
+          <button class="button primary passkey-button" id="passkey-login" data-capability="identity.passkeys" type="button" hidden><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 6a10 10 0 0 1 14 0M2.5 12a9.5 9.5 0 0 1 .6-2.4M21 14v-2a9 9 0 0 0-.7-3.4M4.5 17c1-1.5 1.5-3 1.5-5a6 6 0 1 1 12 0c0 2.6-.3 4.7-.9 6.5M6.9 20A15 15 0 0 0 9 12a3 3 0 1 1 6 0c0 3.3-.4 6.3-1.7 9.2M12 12a20 20 0 0 1-2.1 9.6"/></svg><span>Sign in with a passkey</span></button>
+          <button class="text-button" id="passkey-login-cancel" type="button" hidden>Cancel passkey sign-in</button>
+          <p class="divider" id="auth-divider" hidden><span>or use your password</span></p>
+          <form id="password-form" class="password-entry" novalidate>
+            <div class="field with-icon">
+              <label for="login-username">Username</label>
+              <svg class="icon field-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="7" r="4"/><path d="M5 21v-2a5 5 0 0 1 5-5h4a5 5 0 0 1 5 5v2"/></svg>
+              <input id="login-username" name="username" autocomplete="username webauthn" autocapitalize="none" spellcheck="false" maxlength="64" required>
+            </div>
+            <div class="field with-icon">
+              <label for="login-password">Password</label>
+              <svg class="icon field-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="10" width="16" height="11" rx="2"/><path d="M7.5 10V7a4.5 4.5 0 0 1 9 0v3M12 14v3"/></svg>
+              <input id="login-password" name="password" type="password" autocomplete="current-password" autocapitalize="none" autocorrect="off" spellcheck="false" maxlength="1024" required>
+              <button type="button" class="password-toggle" aria-controls="login-password" aria-label="Show password" hidden>
+                <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/><path class="eye-slash" d="M3 3l18 18"/></svg>
+              </button>
+            </div>
+            <div class="field code-entry">
+              <div class="field-heading"><label for="login-otp">Authenticator code</label><span class="field-hint" id="login-otp-hint">(if enabled)</span></div>
+              <input id="login-otp" class="otp-input" data-otp name="otp" autocomplete="one-time-code" inputmode="numeric" autocapitalize="none" spellcheck="false" maxlength="8" pattern="[0-9]{6}([0-9]{2})?" placeholder="000000" aria-describedby="login-otp-hint">
+              <button id="login-otp-mode" class="text-button otp-switch" type="button" aria-controls="login-otp">Use a recovery code</button>
+            </div>
+            <button class="button primary" id="password-login" type="submit"><span>Sign in</span><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h15m-6-6 6 6-6 6"/></svg></button>
+          </form>
+          <p class="auth-links"><a class="text-button" id="forgot-password" data-capability="identity.email_password_reset" href="__BASE__account/reset">Forgot your password?</a></p>
+          <div class="source-login" id="source-login" hidden></div>
+          <div id="login-request" hidden><div class="code-heading"><span>Your sign-in code</span><span id="code-time"></span></div><div class="user-code" id="user-code"></div><p class="terminal-help">Sign in with <code>riauth login</code> on this server, then run:</p><div class="command-box"><code id="login-command"></code><button class="icon-button" id="copy-command" aria-label="Copy sign-in command" title="Copy command"><svg class="icon"><use href="#i-copy"/></svg></button></div><p class="waiting"><span class="status-dot"></span>Waiting for your approval…</p><button class="text-button" id="cancel-login">Cancel sign-in</button></div>
+        </div>
+        <button class="button secondary" id="start-login" data-capability="portal.terminal_sign_in" type="button"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="4" width="20" height="16" rx="3"/><path d="m6.5 9 3 3-3 3M13 15h4"/></svg> Sign in with your terminal</button>
+      </section>
 
       <section class="empty-state error-state" id="error" hidden><span class="empty-icon"><svg class="icon"><use href="#i-cloud"/></svg></span><h1>We couldn’t load your workspace</h1><p>Your applications will appear when we can check your access again.</p><button class="button primary" id="retry">Try again <svg class="icon"><use href="#i-refresh"/></svg></button></section>
       <noscript><div class="auth-panel"><h1>JavaScript is needed for your applications</h1><p>Enable JavaScript and reload this page. You can continue using riAuth from your terminal.</p></div></noscript>

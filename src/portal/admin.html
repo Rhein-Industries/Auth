@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#f7f8fc">
+  <meta name="theme-color" content="#fbfbfa">
   <meta name="riauth-base" content="__BASE__">
   <title>Administration · riAuth</title>
   <script src="__BASE__portal/assets/appearance.js"></script>
@@ -36,9 +36,12 @@
   <symbol id="i-cloud" viewBox="0 0 24 24"><path d="M7 18a5 5 0 1 1 0-10 7 7 0 0 1 13 2 4 4 0 0 1-1 8Z"/></symbol>
 </defs></svg>
 <div class="shell">
-  <aside class="sidebar" aria-label="Administration">
-    <a class="brand" href="#/applications" aria-label="riAuth administration home"><img class="brand-mark" src="__BASE__portal/assets/riauth-mark.svg" alt="" aria-hidden="true"><span>ri<span class="brand-light">Auth</span><small>ADMINISTRATION</small></span></a>
-    <p class="nav-label">MANAGE</p>
+  <aside class="sidebar app-sidebar" aria-label="Administration">
+    <a class="brand" href="#/applications" aria-label="Auth by Rhein Industries administration home"><span class="brand-tile"><img class="brand-mark" src="__BASE__portal/assets/riauth-mark.svg" alt="" aria-hidden="true"></span><span class="brand-wordmark">Auth <small>by Rhein Industries</small></span></a>
+    <p class="nav-label">Administration</p>
+    <button class="icon-button" id="nav-toggle" type="button" aria-label="Administration menu" title="Administration menu" aria-controls="nav" aria-expanded="false" hidden>
+      <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/></svg>
+    </button>
     <nav aria-label="Sections" id="nav">
       <a class="nav-item" href="#/applications" data-section="applications"><svg class="icon"><use href="#i-app"/></svg><span>Applications</span><span class="nav-count" id="count-applications">—</span></a>
       <a class="nav-item" href="#/people" data-section="people"><svg class="icon"><use href="#i-person"/></svg><span>People</span><span class="nav-count" id="count-people">—</span></a>
@@ -56,7 +59,9 @@
     </nav>
     <div class="sidebar-bottom">
       <a class="admin-apps-link" href="__BASE__apps">Your applications</a>
-      <div class="account" id="account" role="group" aria-label="Signed-in administrator" hidden><span class="avatar" id="avatar"> </span><div class="account-text"><strong id="account-name"></strong><span id="account-detail"></span></div><button class="icon-button" id="sign-out" type="button" aria-label="Sign out" title="Sign out"><svg class="icon"><use href="#i-logout"/></svg></button></div>
+      <div class="account" id="account" role="group" aria-label="Signed-in administrator" hidden><span class="avatar" id="avatar"> </span><div class="account-text"><strong id="account-name"></strong><span id="account-detail"></span></div>
+        <div class="account-actions"><button class="icon-button" id="sign-out" type="button" aria-label="Sign out" title="Sign out"><svg class="icon"><use href="#i-logout"/></svg></button></div>
+      </div>
     </div>
   </aside>
   <div class="workspace">

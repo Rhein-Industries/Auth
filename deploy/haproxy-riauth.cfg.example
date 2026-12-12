@@ -1,4 +1,4 @@
-# Replace the certificate, hostname and node IPs before use. Restrict port 9000
+# Replace the certificates, hostnames and node IPs before use. Restrict port 9000
 # on each node to the load balancer addresses at the host firewall.
 global
     log stdout format raw local0
@@ -6,7 +6,8 @@ global
 defaults
     mode http
     log global
-    option httplog
+    # Keep timings and status without logging the request URI or query string.
+    log-format "%ci:%cp [%tr] %ft %b/%s %TR/%Tw/%Tc/%Tr/%Ta %ST %B %HM"
     timeout http-request 10s
     timeout connect 5s
     # Allow authenticated backup streams; tune to the chosen backup quota.
@@ -15,14 +16,18 @@ defaults
     timeout tunnel 1h
 
 frontend riauth_https
-    bind :443 ssl crt /etc/haproxy/certs/id.example.com.pem
+    bind :443 ssl crt /etc/haproxy/certs/id.example.com.pem ssl-min-ver TLSv1.2
     http-request set-header X-Forwarded-For %[src]
     http-request set-header X-Forwarded-Proto https
+    # This example does not authenticate client certificates.
+    http-request del-header X-Client-Cert
+    http-after-response set-header Strict-Transport-Security "max-age=31536000"
     default_backend riauth_nodes
 
 backend riauth_nodes
     option httpchk
     http-check send meth GET uri /readyz ver HTTP/1.1 hdr Host id.example.com
     http-check expect status 200
-    server node-a 10.0.0.11:9000 check inter 10s fall 2 rise 2
-    server node-b 10.0.0.12:9000 check inter 10s fall 2 rise 2
+    default-server ssl ssl-min-ver TLSv1.2 verify required ca-file /etc/haproxy/node-ca.pem check inter 10s fall 2 rise 2
+    server node-a 10.0.0.11:9000 verifyhost node-a.example.com sni str(node-a.example.com) check-sni node-a.example.com
+    server node-b 10.0.0.12:9000 verifyhost node-b.example.com sni str(node-b.example.com) check-sni node-b.example.com

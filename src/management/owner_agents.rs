@@ -261,6 +261,15 @@ pub(crate) fn prepare(
     proposal_view(tx, core, &owner, &proposal)
 }
 
+/// Both ways of issuing a credential need a fresh owner session and, on
+/// hardened servers, MFA even when the owner has yet to enroll a factor.
+fn credential_owner(core: &Core, tx: &Tx<'_>, auth: &OwnerSession<'_>) -> Result<User> {
+    let (owner, session) = core.owner_session(tx, auth, true)?;
+    super::agent_policy::require(tx, &owner)?;
+    core.require_management_mfa(&session)?;
+    Ok(owner)
+}
+
 /// Issue exactly the approved proposal once. The owner's authority is
 /// checked again, and only this first response discloses the credential.
 pub(crate) fn approve(
@@ -270,8 +279,7 @@ pub(crate) fn approve(
     proposal_id: &str,
     digest: &str,
 ) -> Result<Value> {
-    let (owner, _) = core.owner_session(tx, &auth, true)?;
-    super::agent_policy::require(tx, &owner)?;
+    let owner = credential_owner(core, tx, &auth)?;
     let mut proposal = tx
         .get::<Proposal>(PROPOSALS, proposal_id)?
         .filter(|proposal| proposal.owner_id == owner.id)
@@ -331,8 +339,7 @@ pub(crate) fn rotate(
     ttl: u64,
 ) -> Result<Value> {
     crate::management::validate_agent_rotation_ttl(ttl)?;
-    let (owner, _) = core.owner_session(tx, &auth, true)?;
-    super::agent_policy::require(tx, &owner)?;
+    let owner = credential_owner(core, tx, &auth)?;
     let receipt = crate::context::current().and_then(|context| {
         context.idempotency_key.map(|key| {
             (

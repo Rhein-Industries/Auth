@@ -83,6 +83,33 @@
     finally { busy.delete(button); button.disabled = false; button.removeAttribute("aria-busy"); }
   }
 
+  // Keep the same input for password managers and never copy its value to another element.
+  for (const toggle of document.querySelectorAll(".password-entry .password-toggle[aria-controls]")) {
+    const input = document.getElementById(toggle.getAttribute("aria-controls"));
+    if (!input?.form || input.type !== "password") continue;
+    function reveal(visible) {
+      input.type = visible ? "text" : "password";
+      toggle.setAttribute("aria-label", visible ? "Hide password" : "Show password");
+    }
+    function mask() { if (input.type !== "password") reveal(false); }
+    toggle.hidden = false;
+    toggle.addEventListener("mousedown", (event) => {
+      if (document.activeElement === input) event.preventDefault();
+    });
+    toggle.addEventListener("click", (event) => {
+      reveal(input.type === "password");
+      if (event.detail) input.focus({ preventScroll: true });
+    });
+    input.parentElement.addEventListener("focusout", (event) => {
+      if (!event.currentTarget.contains(event.relatedTarget)) mask();
+    });
+    input.form.addEventListener("submit", mask);
+    input.form.addEventListener("reset", mask);
+    document.addEventListener("visibilitychange", mask);
+    window.addEventListener("blur", mask);
+    window.addEventListener("pagehide", mask);
+  }
+
   // One text input preserves leading zeroes, OTP autofill and whole-code paste.
   // Imported authenticators can use eight digits; new enrollments use six.
   const otpFields = new Map();
@@ -152,9 +179,12 @@
     return Object.fromEntries(Object.entries(rest).filter(([, value]) => value !== null && value !== undefined));
   }
   const descriptors = (list) => (list || []).map((c) => ({ type: c.type, id: bytes(c.id) }));
-  async function passkeyGet(publicKey, signal) {
+  async function passkeyGet(publicKey, signal, mode) {
     const o = options(publicKey);
-    const credential = await navigator.credentials.get({ signal, publicKey: { ...o, challenge: bytes(o.challenge), allowCredentials: descriptors(o.allowCredentials) } });
+    const request = { signal, publicKey: { ...o, challenge: bytes(o.challenge), allowCredentials: descriptors(o.allowCredentials) } };
+    if (mode === "immediate") request.uiMode = "immediate";
+    if (mode === "conditional") request.mediation = "conditional";
+    const credential = await navigator.credentials.get(request);
     if (!credential) throw new DOMException("Passkey prompt cancelled", "NotAllowedError");
     const r = credential.response;
     return {
@@ -174,54 +204,106 @@
       clientExtensionResults: {}
     };
   }
-  // WebKit only calls WebAuthn from a fresh user gesture. After a cancelled prompt the
-  // unused options are kept, so the next click reaches WebAuthn without a fetch first.
+  // Feature detection must be positive. A browser that ignores an unknown option
+  // could otherwise open an ordinary, blocking prompt on every visit.
+  async function passkeyModes() {
+    const api = window.PublicKeyCredential;
+    let capabilities;
+    try { capabilities = await api.getClientCapabilities?.(); } catch { /* Older implementations. */ }
+    let conditional = capabilities?.conditionalGet;
+    if (conditional === undefined) {
+      try { conditional = await api.isConditionalMediationAvailable?.(); } catch { /* Manual only. */ }
+    }
+    return { immediate: capabilities?.immediateGet === true, conditional: conditional === true };
+  }
+  // Keep unused options for a direct retry on browsers that require a fresh
+  // user gesture. A manual click also takes over a pending automatic request
+  // without replacing the server's one-use challenge or its browser binding.
   // start() resolves to {ceremony, public_key, expires_in}; finish(credential, started).
   function passkeyFlow(start, finish, create = false, cancel = async () => {}) {
     let kept = null, active = null, generation = 0;
-    // Explicit cancellation also consumes the server ceremony. Native prompt dismissal
-    // retains unused options for a direct WebKit retry, until the user leaves this flow.
     const discard = (started) => Promise.resolve(cancel(started)).catch(() => {});
-    const flow = async () => {
-      if (active) throw new DOMException("A passkey prompt is already open", "InvalidStateError");
-      const run = { generation, controller: new AbortController(), started: null, finishing: false };
-      active = run;
-      let started = kept && Date.now() - kept.at < 240000 ? kept.started : null;
-      const at = started ? kept.at : Date.now();
-      if (kept && !started) void discard(kept.started);
+    const current = (run) => {
+      if (active !== run) throw new DOMException("Passkey prompt cancelled", "AbortError");
+    };
+    async function request(offer) {
+      if (active && (!active.offer || active.finishing)) throw new DOMException("A passkey prompt is already open", "InvalidStateError");
+      if (kept && Date.now() >= kept.until) { void discard(kept.started); kept = null; }
+      const options = active?.options || kept || { at: Date.now() };
       kept = null;
+      active?.controller.abort();
+      const run = { offer, options, controller: new AbortController(), finishing: false };
+      active = run;
+      let expiry;
       try {
-        if (!started) started = await start();
-        run.started = started;
-        if (run.generation !== generation) {
-          await discard(started);
-          throw new DOMException("Passkey prompt cancelled", "AbortError");
+        if (!options.started) {
+          options.pending ||= Promise.resolve(start());
+          options.started = await options.pending;
+          current(run);
+          options.until = options.at + Math.min(240, options.started.expires_in ?? 240) * 1000;
         }
-        const credential = await (create ? passkeyCreate : passkeyGet)(started.public_key, run.controller.signal);
-        if (run.generation !== generation) throw new DOMException("Passkey prompt cancelled", "AbortError");
+        const { started } = options, { signal } = run.controller;
+        let credential;
+        if (offer) {
+          // Autofill can wait indefinitely, including after a server challenge expires.
+          expiry = setTimeout(() => { if (active === run && !run.finishing) void flow.cancel(); }, options.until - Date.now());
+          if (offer.immediate && !offer.input.value && !offer.input.form.contains(document.activeElement) && !document.hidden) {
+            try { credential = await passkeyGet(started.public_key, signal, "immediate"); }
+            catch (error) {
+              current(run);
+              if (!offer.conditional || error.name === "AbortError") throw error;
+            }
+          }
+          if (!credential && offer.conditional) credential = await passkeyGet(started.public_key, signal, "conditional");
+          if (!credential || Date.now() >= options.until) throw new DOMException("Passkey offer expired", "NotAllowedError");
+        } else {
+          credential = await (create ? passkeyCreate : passkeyGet)(started.public_key, signal);
+        }
+        current(run);
         run.finishing = true;
-        return await finish(credential, started);
+        const verify = () => finish(credential, started);
+        return await (offer ? offer.selected(verify) : verify());
       } catch (error) {
-        if (error?.name === "NotAllowedError" && run.generation === generation && !run.finishing) kept = { started, at };
-        else if (started && run.generation === generation && !run.finishing) await discard(started);
+        if (active === run && options.started && !run.finishing) {
+          if (error?.name === "NotAllowedError") kept = options;
+          else void discard(options.started);
+        }
         throw error;
-      } finally { if (active === run) active = null; }
+      } finally {
+        clearTimeout(expiry);
+        if (active === run) active = null;
+      }
+    }
+    const flow = () => { generation += 1; return request(); };
+    // Only a user-selected credential enters the page's normal busy/error state.
+    // Polls, focus changes and dismissal must never reopen a chooser.
+    flow.offer = async (input, selected, immediate = true) => {
+      if (create || generation || document.hidden || input.readOnly || !passkeysAvailable()) return;
+      const at = ++generation;
+      const modes = await passkeyModes();
+      if (at !== generation || input.readOnly || document.hidden || !(immediate && modes.immediate || modes.conditional)) return;
+      try { await request({ input, selected, immediate: immediate && modes.immediate, conditional: modes.conditional }); }
+      catch { /* Unavailable or dismissed suggestions leave manual sign-in untouched. */ }
     };
     flow.cancel = async () => {
       // A submitted verification can already have committed. Its caller must wait for
       // the result instead of presenting an untrue cancellation success.
       if (active?.finishing) return false;
       generation += 1;
-      const started = kept?.started || (!active?.finishing && active?.started);
-      kept = null;
+      const suggesting = !!active?.offer;
+      const options = kept || active?.options;
       active?.controller.abort();
-      if (started) await discard(started);
+      active = kept = null;
+      if (options?.started) {
+        const discarded = discard(options.started);
+        if (!suggesting) await discarded;
+      } else if (options?.pending) void options.pending.then(discard, () => {});
       return true;
     };
     Object.defineProperty(flow, "finishing", { get: () => active?.finishing === true });
     return flow;
   }
-  const passkeysAvailable = () => "PublicKeyCredential" in window && isSecureContext;
+  const passkeysAvailable = () => !!window.PublicKeyCredential && isSecureContext && typeof navigator.credentials?.get === "function";
   const shellQuote = (s) => `'${s.replaceAll("'", "'\\''")}'`;
 
   window.RiAuth = Object.freeze({ base, get, post, inFlight, arm, guard, otp, passkeyGet, passkeyCreate, passkeyFlow, passkeysAvailable, shellQuote });
