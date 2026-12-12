@@ -259,6 +259,7 @@ jobs:
       - name: Audit dependency advisories
         run: |
           cargo install cargo-audit --locked --version 0.22.2 --root "$RUNNER_TEMP/riauth-audit"
+          echo "::add-matcher::.github/cargo-updates.json"
           "$RUNNER_TEMP/riauth-audit/bin/cargo-audit" audit
           "$RUNNER_TEMP/riauth-audit/bin/cargo-audit" audit --file fuzz/Cargo.lock
           "$RUNNER_TEMP/riauth-audit/bin/cargo-audit" audit --file crates/riauthctl/Cargo.lock

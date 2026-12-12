@@ -1,0 +1,14 @@
+{
+  "problemMatcher": [
+    {
+      "owner": "cargo-updates",
+      "severity": "warning",
+      "pattern": [
+        {
+          "regexp": "^\\s*(Crate:\\s+[a-zA-Z0-9_-]+|Solution:\\s+.+)\\s*$",
+          "message": 1
+        }
+      ]
+    }
+  ]
+}
