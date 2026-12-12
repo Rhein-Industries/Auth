@@ -1464,7 +1464,7 @@ fn served_http_cli_and_riauthctl_exercise_postgresql() {
     assert_eq!(applied, replayed);
     let ctl_export = dir.path().join("ctl-export.json");
     let exported = success(ctl_cmd(&["export", "--out", ctl_export.to_str().unwrap()]));
-    assert_eq!(exported["secrets_included"], "[redacted]");
+    assert_eq!(exported["secrets_included"], false);
     assert!(exported["revision"].as_u64().is_some());
     let ctl_manifest: Value = serde_json::from_slice(&std::fs::read(&ctl_export).unwrap()).unwrap();
     assert_eq!(ctl_manifest["ssf_streams"].as_array().unwrap().len(), 3);
