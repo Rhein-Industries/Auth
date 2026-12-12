@@ -410,7 +410,8 @@ pub enum Command {
     Init(local::InitArgs),
     /// Run the identity service with native TLS or a configured TLS reverse proxy
     Serve {
-        /// Require HTTPS, native TLS or a local proxy, encrypted storage, PostgreSQL TLS and MFA for human management
+        /// Require HTTPS, native TLS or a local proxy, encrypted storage, PostgreSQL TLS,
+        /// and MFA for human management and self-service agent issuance and rotation
         #[arg(long)]
         hardened: bool,
     },

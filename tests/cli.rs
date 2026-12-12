@@ -745,6 +745,37 @@ fn hardened_serve_requires_mfa_for_management_and_allows_enrollment() {
         assert_eq!(response.status(), reqwest::StatusCode::FORBIDDEN);
         assert_eq!(response.json::<Value>().unwrap()["error"], "mfa_required");
     }
+    // A password-only owner can prepare a proposal, but neither approval
+    // nor rotation can issue a credential before the owner signs in with MFA.
+    let post = |token: &str, path: &str, body: Value| {
+        http.post(format!("{base}/me/{path}"))
+            .bearer_auth(token)
+            .json(&body)
+            .send()
+            .unwrap()
+    };
+    let proposal: Value = post(
+        &initial,
+        "agents",
+        json!({"id":"profile-helper", "ttl":3600,
+               "permissions":[{"action":"profile.read","resource":"self"}]}),
+    )
+    .error_for_status()
+    .unwrap()
+    .json()
+    .unwrap();
+    let approval = format!(
+        "agents/proposals/{}/approve",
+        proposal["proposal_id"].as_str().unwrap()
+    );
+    let approve = |token: &str| post(token, &approval, json!({"digest": proposal["digest"]}));
+    let rotate = |token: &str| post(token, "agents/profile-helper/rotate", json!({"ttl":3600}));
+    for response in [approve(&initial), rotate(&initial)] {
+        assert_eq!(response.status(), reqwest::StatusCode::FORBIDDEN);
+        let body = response.json::<Value>().unwrap();
+        assert_eq!(body["error"], "mfa_required");
+        assert!(body.get("credential").is_none());
+    }
     let enrollment: Value = http
         .post(format!("{base}/mfa/enroll"))
         .bearer_auth(&initial)
@@ -776,6 +807,10 @@ fn hardened_serve_requires_mfa_for_management_and_allows_enrollment() {
         management(&verified, "agents").status(),
         reqwest::StatusCode::OK
     );
+    for response in [approve(&verified), rotate(&verified)] {
+        assert_eq!(response.status(), reqwest::StatusCode::OK);
+        assert!(response.json::<Value>().unwrap()["credential"]["token"].is_string());
+    }
 }
 
 #[test]

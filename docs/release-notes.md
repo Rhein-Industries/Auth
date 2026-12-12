@@ -18,6 +18,9 @@
   verify that each binary supports the flag, HTTPS and encrypted storage are
   configured, and administrators can sign in with MFA. Check certificate
   renewal before enabling the one-year HSTS policy on the issuer host.
+- With `--hardened`, [agent owners](agent.md#owner-self-service) need a
+  fresh MFA sign-in to issue or rotate a credential. They can still
+  review and revoke their agents while setting up a first factor.
 - Both backup formats now require a [backup key](disaster-recovery.md)
   distinct from the active database key. Keep the original keys for existing
   archives.

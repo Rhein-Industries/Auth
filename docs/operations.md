@@ -48,9 +48,12 @@ still supports the [local walkthrough](getting-started.md).
 With `--hardened`, a human administrator or delegated operator needs an MFA
 sign-in to use management permissions in the portal or API. A password-only
 session can enroll its first factor but receives HTTP 403 `mfa_required` for
-management. Sign in again with a passkey or with a password and authenticator
-code. Existing agent permissions and application sign-in policies still apply
-independently. Secure the first enrollment on an operator-only network.
+management. Every owner also needs a fresh MFA sign-in to issue or rotate a
+self-service agent credential. Owners can still review and revoke their
+agents without a fresh MFA sign-in. Sign in again with a passkey or with a
+password and authenticator code. Existing agent permissions and application
+sign-in policies still apply independently. Secure the first enrollment on
+an operator-only network.
 
 Use the flag on **every** service node. It belongs to the running process
 and is absent from backups and the stored node agreement. After an upgrade,

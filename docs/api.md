@@ -186,7 +186,7 @@ Errors keep the `{"error","error_description"}` shape.
 | `account_mismatch` | 403 | The verified user differs from the pinned account (409 for a factor change whose `expected_user_id` is not the signed-in account) |
 | `unmet_authentication_requirements` | 403 | The sign-in does not meet the client's MFA or ACR requirement and the user has a factor |
 | `mfa_setup_required` | 403 | Same, and the user has neither TOTP nor a passkey |
-| `mfa_required` | 403 | Changing a factor or password without an MFA session when the account already has TOTP or a passkey, or using human management authority without MFA under `serve --hardened` |
+| `mfa_required` | 403 | Password and factor changes require MFA when a factor is enrolled. Under `serve --hardened`, MFA is also required for human management actions and for issuing or rotating self-service agent credentials. |
 | `reauthentication_required` | 403 | Changing a factor from a session signed in more than 300 s ago (bearer and portal), changing the password of an account with a factor from such a session, or either from a browser that shares a terminal session (portal) |
 | `invalid_current_password` | 403 | Portal password change with a wrong current password; counts toward the sign-in lockout |
 | `invalid_code`, `enrollment_expired`, `enrollment_not_found` | 400 | TOTP confirmation with a wrong code, an expired setup, or no setup started by this session for the account's current credential version (cancelled, replaced by a newer start, or cleared by a restore) |
@@ -213,8 +213,8 @@ For HTML requests, a 4xx from a resume path renders a short page ("This sign-in 
 | --- | --- | --- |
 | GET, PUT | `/api/agent-self-service` | Full human administrator: read or set who may issue agents for themselves, `{"mode":"everyone"}` (default), `{"mode":"off"}` or `{"mode":"group","group":"<name>"}`; also `/api/admin/agent-self-service` for the signed-in administration portal ([owner self-service](agent.md#owner-self-service)) |
 | GET, POST | `/api/me/agents` | Signed-in person: list owned agents and open proposals / prepare a proposal with exact permissions and expiry ([owner self-service](agent.md#owner-self-service)) |
-| POST | `/api/me/agents/proposals/{id}/approve` | Issue exactly the prepared agent once; needs fresh sign-in (with MFA when enrolled) and the proposal `digest` |
-| POST | `/api/me/agents/{id}/rotate` | Rotate an enabled, unexpired owned agent; fresh sign-in |
+| POST | `/api/me/agents/proposals/{id}/approve` | Issue the prepared agent once with the proposal `digest` and a fresh sign-in. MFA is required when enrolled or running `serve --hardened` |
+| POST | `/api/me/agents/{id}/rotate` | Rotate an enabled, unexpired owned agent with a fresh sign-in. MFA is required when enrolled or running `serve --hardened` |
 | DELETE | `/api/me/agents/{id}` | Revoke an owned agent |
 | GET | `/api/me/agents/{id}/activity` | Recent audited actions of an owned agent |
 | GET | `/api/me/changes` | Signed-in person: open sensitive changes their agents prepared, with exact `summary` and `digest` ([prepared sensitive changes](agent.md#prepared-sensitive-changes)) |

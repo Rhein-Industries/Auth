@@ -58,6 +58,25 @@ const secretGone = async (page, secret) => {
   await expect(page.locator('#secret-value')).toHaveValue('');
 };
 
+test('My agents links an owner who needs MFA to enrollment without issuing a credential', async ({ page }) => {
+  await portalSignIn(page, fixture.admin);
+  await page.route('**/api/portal/agents/proposals/*/approve', (route) => route.fulfill({
+    status: 403, json: { error: 'mfa_required' }
+  }));
+  await page.goto(`${fixture.issuer}/account/agents`);
+  await page.getByLabel('Agent name').fill('profile-helper');
+  await page.getByLabel('See your name and email').check();
+  await page.getByRole('button', { name: 'Review permissions' }).click();
+  await page.getByRole('button', { name: 'Approve and issue' }).click();
+  await expect(page.locator('#verify-panel')).toBeVisible();
+  await expect(page.locator('#credential-panel')).toBeHidden();
+  const enroll = page.getByRole('link', { name: 'Set up a passkey or authenticator app' });
+  await expect(enroll).toBeFocused();
+  await enroll.press('Enter');
+  await expect(page).toHaveURL(`${fixture.issuer}/apps/security`);
+  await expect(page.locator('#security-page')).toBeVisible();
+});
+
 test('a management MFA requirement links the operator to their sign-in settings', async ({ page }) => {
   await portalSignIn(page, fixture.admin);
   await page.route('**/api/admin/session', (route) => route.fulfill({
